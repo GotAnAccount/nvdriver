@@ -88,6 +88,10 @@ class InstallPreGspFirmware(unittest.TestCase):
                 (work / STAGED / name).write_bytes(b"staged")
             (work / "tools").mkdir()
             shutil.copyfile(ROOT / "tools/install_host_helpers.sh", work / "tools/install_host_helpers.sh")
+            (work / "tools/desktop_release.sh").write_text(
+                "nv_rs_module_file_build_id() { :; }\n"
+                "nv_rs_module_runs_file() { :; }\n"
+            )
             # install.sh sources the AD102 boot-firmware stager (#502); it has its own test (test_stage_ad102.py) and
             # stages nothing for the pre-GSP packs checked here
             (work / "tools/stage_ad102_firmware.sh").write_text("stage_ad102_firmware() { :; }\n")
