@@ -678,6 +678,11 @@ If `./install.sh` stops during the unload step with `Module nvidia_rs is in use`
 
 ## Rolling Back / Uninstalling
 
+If `uninstall.sh` unbinds a PCI GPU but cannot unload `nvidia_rs`, it checks the device directory at its PCI
+address before attempting to rebind. It skips a removed or replaced GPU that it detects.
+The kernel's sysfs `bind` write takes a PCI address, so a hotplug between this check and the write can still
+change its target. Avoid hotplug or PCI removal/rescan while uninstalling.
+
 To remove `nvdriver` and return to your distribution's stock `nvidia` or `nouveau` driver, first follow the [manual recovery steps](#trial-mode-autoload0-the-default), including removal of any manual Volta overrides. Remove any remaining `options nvidia_rs*` lines from customized files, preserving unrelated settings. Then remove the remaining installer files:
 
 ```sh

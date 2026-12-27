@@ -209,13 +209,21 @@ if [ "$UNLOAD" = "1" ]; then
         # GSP-RM and the runtime engines hold module references until the GPU
         # is removed; unbinding runs that teardown (docs/GPU_BRINGUP_GUIDE.md).
         unbound=()
+        pci_device_fds=()
         pci_driver_open=0
         if nvdriver_open_pci_driver /sys; then
           pci_driver_open=1
           for d in "$nvdriver_pci_dir"/*:*:*.*; do
-            [ -e "$d" ] || continue
-            if printf '%s\n' "${d##*/}" | sudo tee -- "$nvdriver_pci_dir/unbind" >/dev/null; then
-              unbound+=("${d##*/}")
+            bdf=${d##*/}
+            if ! { exec {pci_device_fd}< "$d"; } 2>/dev/null; then
+              continue
+            fi
+            if [[ "/proc/$BASHPID/fd/$pci_device_fd" -ef "/sys/bus/pci/devices/$bdf" ]] &&
+                printf '%s\n' "$bdf" | sudo tee -- "$nvdriver_pci_dir/unbind" >/dev/null; then
+              unbound+=("$bdf")
+              pci_device_fds+=("$pci_device_fd")
+            else
+              exec {pci_device_fd}<&-
             fi
           done
         fi
@@ -235,7 +243,13 @@ if [ "$UNLOAD" = "1" ]; then
         if ! sudo rmmod "$m" 2>/dev/null; then
           echo "WARN: $m is in use and stays loaded until the next boot (sudo fuser -v /dev/nvidia*; cat /sys/module/$m/refcnt)." >&2
           # The module stays loaded, so it takes back the GPUs this run unbound.
-          for bdf in ${unbound[@]+"${unbound[@]}"}; do
+          for i in "${!unbound[@]}"; do
+            bdf=${unbound[i]}
+            # The bind write still looks up a BDF; userspace cannot make this check atomic with it.
+            if ! [[ "/proc/$BASHPID/fd/${pci_device_fds[i]}" -ef "/sys/bus/pci/devices/$bdf" ]]; then
+              echo "WARN: skipping rollback for $bdf: the original PCI device is no longer at that address." >&2
+              continue
+            fi
             printf '%s\n' "$bdf" | sudo tee -- "$nvdriver_pci_dir/bind" >/dev/null ||
               echo "WARN: could not rebind $bdf to the original nvdriver PCI instance." >&2
           done
@@ -244,6 +258,9 @@ if [ "$UNLOAD" = "1" ]; then
               echo "WARN: $pdev has no driver; rebind it with: echo $pdev | sudo tee /sys/bus/platform/drivers/nvidia_rs_gv11b/bind" >&2
           done
         fi
+        for pci_device_fd in ${pci_device_fds[@]+"${pci_device_fds[@]}"}; do
+          exec {pci_device_fd}<&-
+        done
         if [ "$pci_driver_open" = 1 ]; then
           exec 9<&-
         fi
