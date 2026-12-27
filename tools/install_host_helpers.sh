@@ -182,7 +182,7 @@ nvdriver_lock_udev() {
 }
 
 nvdriver_finish_udev() {
-  local action="$1" current displaced
+  local action="$1" current displaced rc=0
   [ -n "${NVDRIVER_UDEV_BACKUP:-}" ] || return 0
   if [ "$action" = rollback ]; then
     # The staged inode remains linked in the private directory. It lets
@@ -234,7 +234,10 @@ nvdriver_finish_udev() {
       return 1
     fi
     sudo rm -- "$displaced" || return 1
-    sudo udevadm control --reload-rules || echo "WARN: restored policy reload failed; verify daemon adoption." >&2
+    if ! sudo udevadm control --reload-rules; then
+      echo "WARN: restored policy reload failed; verify daemon adoption." >&2
+      rc=1
+    fi
   elif [ "$action" = commit ]; then
     if [ "$NVDRIVER_UDEV_HAD_PRIOR" = 1 ]; then
       sudo rm -- "$NVDRIVER_UDEV_BACKUP/prior" "$NVDRIVER_UDEV_BACKUP/publication-prior" || return 1
@@ -245,6 +248,7 @@ nvdriver_finish_udev() {
   sudo rm -- "$NVDRIVER_UDEV_BACKUP/next" || return 1
   sudo rmdir -- "$NVDRIVER_UDEV_BACKUP" || echo "WARN: retained backup $NVDRIVER_UDEV_BACKUP" >&2
   NVDRIVER_UDEV_BACKUP=
+  return "$rc"
 }
 
 # Never overwrite a concurrent writer when restoring an entry displaced

@@ -349,8 +349,21 @@ fi
 nvdriver_guard_live_persistence "$UNLOAD_STOCK" /sys/module
 
 pci_driver_open=0
+pci_core_removed=0
 unbound=()
 pci_device_fds=()
+install_signal_status=0
+defer_install_signals() {
+  trap 'install_signal_status=130' INT
+  trap 'install_signal_status=143' TERM
+}
+resume_install_signals() {
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if [ "$install_signal_status" != 0 ]; then
+    exit "$install_signal_status"
+  fi
+}
 close_install_pci_fds() {
   local fd
   for fd in ${pci_device_fds[@]+"${pci_device_fds[@]}"}; do
@@ -365,13 +378,18 @@ close_install_pci_fds() {
 }
 rollback_install_unload() {
   local rc="$1" i
-  for i in "${!unbound[@]}"; do
-    nvdriver_rebind_pci_device /sys "${unbound[i]}" "${pci_device_fds[i]}"
-  done
-  close_install_pci_fds
-  if [ -n "${NVDRIVER_UDEV_BACKUP:-}" ]; then
-    nvdriver_finish_udev rollback || echo "WARN: policy rollback incomplete" >&2
+  trap '' INT TERM
+  if [ "$pci_core_removed" = 1 ]; then
+    nvdriver_finish_udev commit || echo "WARN: could not finalize retained udev policy" >&2
+  elif nvdriver_finish_udev rollback; then
+    # Recreated device nodes must receive the restored rules on their add events.
+    for i in "${!unbound[@]}"; do
+      nvdriver_rebind_pci_device /sys "${unbound[i]}" "${pci_device_fds[i]}"
+    done
+  else
+    echo "WARN: policy rollback incomplete; skipping PCI rebind until udev policy is restored." >&2
   fi
+  close_install_pci_fds
   release_policy_lock
   exit "$rc"
 }
@@ -392,10 +410,13 @@ nvdriver_detach_install_nodes /dev "$BIND_DEV_NODES" "$UNLOAD_STOCK"
 if nvdriver_open_pci_driver /sys; then
   pci_driver_open=1
   for dev in "$nvdriver_pci_dir"/*:*:*.*; do
+    # A successful unbind must publish both rollback records before exiting on a signal.
+    defer_install_signals
     if nvdriver_unbind_pci_device /sys "$dev" 2>/dev/null; then
       unbound+=("${dev##*/}")
       pci_device_fds+=("$pci_device_fd")
     fi
+    resume_install_signals
   done
 fi
 if [ "$UNLOAD_STOCK" = "1" ]; then
@@ -420,15 +441,27 @@ for m in nvidia_rs_drm nvidia_rs_modeset nvidia_rs_peermem nvidia_rs_modeset_bri
   # A short-circuiting grep can give lsmod SIGPIPE under pipefail.
   module_list=$(lsmod)
   if grep -q "^$m " <<<"$module_list"; then
-    sudo rmmod "$m"
     if [ "$m" = nvidia_rs ]; then
-      # The core removal succeeded; a later failure must not rebind anything.
-      close_install_pci_fds
+      defer_install_signals
+      remove_status=0
+      sudo rmmod "$m" || remove_status=$?
+      if [ "$remove_status" = 0 ]; then
+        # A later failure must not rebind anything or restore obsolete rules.
+        pci_core_removed=1
+        close_install_pci_fds
+      else
+        resume_install_signals
+        exit "$remove_status"
+      fi
+    else
+      sudo rmmod "$m"
     fi
   fi
 done
 module_list=$(lsmod)
 if grep -q '^nvidia_rs ' <<<"$module_list"; then
+  pci_core_removed=0
+  resume_install_signals
   echo "ABORT: nvidia_rs is still loaded (something holds /dev/nvidia*). Stop GPU users and rerun." >&2
   echo "       sudo fuser -v /dev/nvidia*" >&2
   exit 1
@@ -436,11 +469,14 @@ fi
 
 # Old nvdriver module is now absent: do not restore obsolete aliases after
 # a later installation/activation error. Retain the adopted new policy.
+defer_install_signals
+pci_core_removed=1
 close_install_pci_fds
 trap release_policy_lock EXIT
 if [ -n "${NVDRIVER_UDEV_BACKUP:-}" ]; then
   nvdriver_finish_udev commit
 fi
+resume_install_signals
 
 echo "== install =="
 # Auto-extract packed pre-GSP firmware (GV100 / Maxwell / Pascal) from the local

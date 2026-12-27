@@ -19,7 +19,11 @@ UNLOAD_STOCK=0 PUBLISH_CHAR_ALIASES=0
 event() { printf '%s\n' "$*" >> "$FIXTURE/events"; }
 nvdriver_lock_udev() { :; }
 nvdriver_configure_udev() { NVDRIVER_UDEV_BACKUP=mock; event udev:retain; }
-nvdriver_finish_udev() { event "udev:$1"; unset NVDRIVER_UDEV_BACKUP; }
+nvdriver_finish_udev() {
+    event "udev:$1"
+    [ "$SCENARIO" != failed-policy ] || return 1
+    unset NVDRIVER_UDEV_BACKUP
+}
 nvdriver_guard_live_persistence() { :; }
 mountpoint() { return 1; }
 lsmod() {
@@ -48,7 +52,11 @@ sudo() {
                 unbind)
                     if [[ "$SCENARIO" == partial && "$bdf" == 0000:02:00.0 ]]; then return 1; fi
                     rm -- "$device/driver"
-                    if [ "$SCENARIO" = lsmod ]; then touch "$FIXTURE/lsmod-fail"; fi ;;
+                    case "$SCENARIO" in
+                        lsmod) touch "$FIXTURE/lsmod-fail" ;;
+                        unbind-term) kill -s TERM "$$" ;;
+                        unbind-int) kill -s INT "$$" ;;
+                    esac ;;
                  bind)
                      if [[ "$SCENARIO" == failed-bind && "$bdf" == 0000:01:00.0 ]]; then return 1; fi
                      ln -s "$FIXTURE/held-driver" "$device/driver" ;;
@@ -57,8 +65,9 @@ sudo() {
         rmmod)
             event "rmmod:$2"
             case "$SCENARIO" in
-                success|later)
+                success|later|remove-term)
                     : > "$FIXTURE/modules"
+                    if [ "$SCENARIO" = remove-term ]; then kill -s TERM "$$"; fi
                     return 0 ;;
                 sticky) return 0 ;;
                 swapped-device)
@@ -160,8 +169,32 @@ class InstallUnbindRollback(unittest.TestCase):
                     self.assertEqual(events, [
                         "udev:retain", *(f"unbind:{bdf}" for bdf in detached),
                         *([f"rmmod:{module}"] if module else []),
-                        *(f"bind:{bdf}" for bdf in rebound), "udev:rollback",
+                        "udev:rollback", *(f"bind:{bdf}" for bdf in rebound),
                     ])
+
+    def test_signal_after_unbind_restores_policy_and_device(self):
+        for scenario, status in (("unbind-term", 143), ("unbind-int", 130)):
+            with self.subTest(scenario=scenario):
+                result, events = self.exercise("nvidia_rs", scenario)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(events, [
+                    "udev:retain", f"unbind:{DEVICES[0]}", "udev:rollback", f"bind:{DEVICES[0]}",
+                ])
+
+    def test_signal_after_core_removal_does_not_restore_old_bindings_or_rules(self):
+        result, events = self.exercise("nvidia_rs", "remove-term")
+        self.assertEqual(result.returncode, 143, result.stderr)
+        self.assertEqual(events, [
+            "udev:retain", *(f"unbind:{bdf}" for bdf in DEVICES), "rmmod:nvidia_rs", "udev:commit",
+        ])
+
+    def test_failed_policy_restore_does_not_recreate_devices_under_temporary_rules(self):
+        result, events = self.exercise("nvidia_rs", "failed-policy")
+        self.assertEqual(result.returncode, 37, result.stderr)
+        self.assertIn("policy rollback incomplete", result.stderr)
+        self.assertEqual(events, [
+            "udev:retain", *(f"unbind:{bdf}" for bdf in DEVICES), "rmmod:nvidia_rs", "udev:rollback",
+        ])
 
     def test_success_and_later_failure_do_not_rebind(self):
         for driver in ("nvidia_rs", "nvidia"):

@@ -202,6 +202,22 @@ test "$rc" = """ + str(status)
             code+='nvdriver_configure_udev 0 "$1" retain; test -n "$NVDRIVER_UDEV_BACKUP"; nvdriver_finish_udev rollback; cat "$1"'
             self.assertEqual(self.run_policy(code,rules),['prior aliases'])
             self.assertEqual(list(Path(t).iterdir()),[rules])
+    def test_rollback_reports_daemon_reload_failure(self):
+        with tempfile.TemporaryDirectory() as t:
+            rules = Path(t) / "rules"
+            rules.write_text("prior policy\n")
+            code = """
+sudo() {
+    if [ "$1" = udevadm ]; then [ "${reload_fails:-0}" = 0 ]; return; fi
+    command "$@"
+}
+nvdriver_configure_udev 0 "$1" retain
+reload_fails=1
+if nvdriver_finish_udev rollback; then echo accepted; else echo refused; fi
+cat "$1"
+"""
+            self.assertEqual(self.run_policy(code, rules), ["refused", "prior policy"])
+            self.assertEqual(list(Path(t).iterdir()), [rules])
 
     def test_signal_immediately_after_publication_restores_prior(self):
         for existed in (False, True):
