@@ -59,12 +59,12 @@ class SameBuildTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("build ID", result.stderr)
         self.assertLess(end, source.index('echo "== unload =="'))
-        command = "nv_rs_module_file_build_id() { return 0; }\n"
+        command = "nv_rs_module_file_build_id() { echo 0102; }\nmodinfo() { echo fixture; }\n"
         result = subprocess.run(["bash", "-c", command + source[start:end]], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0)
 
     def test_install_runs_the_check(self):
-        self.assertIn("nv_rs_module_runs_file nvidia_rs kernel-open/nvidia_rs.ko ||",
+        self.assertIn('nv_rs_module_runs_build_id nvidia_rs "$built_id" ||',
                       (ROOT / "install.sh").read_text())
 
 

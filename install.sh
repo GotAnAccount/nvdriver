@@ -252,10 +252,11 @@ install_volta_forever() {
 
 echo "== build =="
 make modules
-nv_rs_module_file_build_id kernel-open/nvidia_rs.ko >/dev/null || {
+built_id=$(nv_rs_module_file_build_id kernel-open/nvidia_rs.ko) || {
   echo "ERROR: freshly built nvidia_rs.ko has no readable build ID; nothing was unloaded." >&2
   exit 1
 }
+built_src=$(modinfo -F srcversion kernel-open/nvidia_rs.ko)
 KO_FILES=(kernel-open/nvidia_rs.ko)
 HAS_MODESET_KO=0
 HAS_DRM_KO=0
@@ -569,6 +570,11 @@ sudo install -d -m 0755 "$INSTALL_DIR"
 for ko in "${KO_FILES[@]}"; do
   sudo install -m 0644 "$ko" "$INSTALL_DIR/"
 done
+installed_id=$(nv_rs_module_file_build_id "$INSTALL_DIR/nvidia_rs.ko") &&
+  [ "$built_id" = "$installed_id" ] || {
+    echo "ABORT: installed nvidia_rs.ko does not match the post-build ID; refusing to load it" >&2
+    exit 1
+  }
 sudo depmod -a "$KREL"
 
 # Module options are the same in both modes; only the file that carries them differs.
@@ -832,7 +838,6 @@ fi
 
 echo "== verify =="
 loaded=$(modinfo -n nvidia_rs)
-built_src=$(modinfo -F srcversion kernel-open/nvidia_rs.ko)
 loaded_src=$(cat /sys/module/nvidia_rs/srcversion 2>/dev/null || true)
 echo "module file: $loaded"
 echo "built srcversion: $built_src, loaded: $loaded_src"
@@ -840,7 +845,7 @@ echo "built srcversion: $built_src, loaded: $loaded_src"
   echo "ABORT: loaded nvidia_rs srcversion differs from freshly built module" >&2
   exit 1
 }
-nv_rs_module_runs_file nvidia_rs kernel-open/nvidia_rs.ko || {
+nv_rs_module_runs_build_id nvidia_rs "$built_id" || {
   echo "ABORT: cannot verify loaded nvidia_rs matches the freshly built module (build ID missing or different); check the loaded module or reboot" >&2
   exit 1
 }
