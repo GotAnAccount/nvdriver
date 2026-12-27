@@ -59,21 +59,67 @@ nvdriver_owns_pci_driver() {
   [[ "$1/module" -ef "$2/module/nvidia_rs" ]]
 }
 
-# Keep FD 9 open until unbind/rebind is complete so a reused bus name
-# cannot redirect a write. sudo can close its inherited FDs; use ours.
+# Pin the driver directory and its module instance across unbind and rebind.
+# sudo can close its inherited FDs; use ours.
 nvdriver_open_pci_driver() {
   local sys="$1" dir
   for dir in "$sys/bus/pci/drivers/"{nvidia_rs,nvidia}; do
     [[ -d "$dir" ]] || continue
     if { exec 9< "$dir"; } 2>/dev/null; then
       nvdriver_pci_dir="/proc/$BASHPID/fd/9"
-      if nvdriver_owns_pci_driver "$nvdriver_pci_dir" "$sys"; then
-        return 0
+      if { exec {nvdriver_pci_module_fd}< "$nvdriver_pci_dir/module"; } 2>/dev/null; then
+        if nvdriver_owns_open_pci_driver "$sys"; then
+          return 0
+        fi
+        exec {nvdriver_pci_module_fd}<&-
       fi
       exec 9<&-
     fi
   done
   return 1
+}
+
+nvdriver_owns_open_pci_driver() {
+  [[ "/proc/$BASHPID/fd/$nvdriver_pci_module_fd" -ef "$1/module/nvidia_rs" ]] &&
+    nvdriver_owns_pci_driver "$nvdriver_pci_dir" "$1"
+}
+
+nvdriver_close_pci_driver() {
+  exec {nvdriver_pci_module_fd}<&- 9<&-
+}
+
+# On success the caller keeps the original device inode pinned for rollback.
+nvdriver_unbind_pci_device() {
+  local sys="$1" dev="$2" bdf="${2##*/}"
+  if ! { exec {pci_device_fd}< "$dev"; } 2>/dev/null; then
+    return 1
+  fi
+  if nvdriver_owns_open_pci_driver "$sys" &&
+      [[ "/proc/$BASHPID/fd/$pci_device_fd" -ef "$sys/bus/pci/devices/$bdf" ]] &&
+      printf '%s\n' "$bdf" | sudo tee -- "$nvdriver_pci_dir/unbind" >/dev/null; then
+    return 0
+  fi
+  exec {pci_device_fd}<&-
+  return 1
+}
+
+nvdriver_rebind_pci_device() {
+  local sys="$1" bdf="$2" fd="$3"
+  if ! nvdriver_owns_open_pci_driver "$sys"; then
+    echo "WARN: skipping rollback for $bdf: the original nvdriver instance is no longer present." >&2
+    return 0
+  fi
+  # The bind write still looks up a BDF; userspace cannot make this check atomic with it.
+  if ! [[ "/proc/$BASHPID/fd/$fd" -ef "$sys/bus/pci/devices/$bdf" ]]; then
+    echo "WARN: skipping rollback for $bdf: the original PCI device is no longer at that address." >&2
+    return 0
+  fi
+  if [[ -L "$sys/bus/pci/devices/$bdf/driver" ]]; then
+    echo "WARN: skipping rollback for $bdf: the PCI device already has a driver." >&2
+    return 0
+  fi
+  printf '%s\n' "$bdf" | sudo tee -- "$nvdriver_pci_dir/bind" >/dev/null ||
+    echo "WARN: could not rebind $bdf to the original nvdriver PCI instance." >&2
 }
 
 nvdriver_udev_rules() {

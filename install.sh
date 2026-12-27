@@ -348,12 +348,40 @@ if [ "$CONFIGURE_UDEV" = "1" ]; then
 fi
 nvdriver_guard_live_persistence "$UNLOAD_STOCK" /sys/module
 
+pci_driver_open=0
+unbound=()
+pci_device_fds=()
+close_install_pci_fds() {
+  local fd
+  for fd in ${pci_device_fds[@]+"${pci_device_fds[@]}"}; do
+    exec {fd}<&-
+  done
+  pci_device_fds=()
+  unbound=()
+  if [ "$pci_driver_open" = 1 ]; then
+    nvdriver_close_pci_driver
+    pci_driver_open=0
+  fi
+}
+rollback_install_unload() {
+  local rc="$1" i
+  for i in "${!unbound[@]}"; do
+    nvdriver_rebind_pci_device /sys "${unbound[i]}" "${pci_device_fds[i]}"
+  done
+  close_install_pci_fds
+  if [ -n "${NVDRIVER_UDEV_BACKUP:-}" ]; then
+    nvdriver_finish_udev rollback || echo "WARN: policy rollback incomplete" >&2
+  fi
+  release_policy_lock
+  exit "$rc"
+}
+trap 'rollback_install_unload "$?"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 # In coexistence mode, require permission-only rules before teardown. The
 # later legacy configuration block must not repeat this adoption step.
 if [ "$CONFIGURE_UDEV" = "1" ] && [ "$PUBLISH_CHAR_ALIASES" = "0" ]; then
-  trap 'rc=$?; if [ -n "${NVDRIVER_UDEV_BACKUP:-}" ]; then nvdriver_finish_udev rollback || echo "WARN: policy rollback incomplete" >&2; fi; release_policy_lock; exit "$rc"' EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
   nvdriver_configure_udev 0 /etc/udev/rules.d/70-nvdriver.rules retain
 fi
 
@@ -362,11 +390,13 @@ sudo systemctl stop nvdriver-tune.service 2>/dev/null || true
 nvdriver_stop_persistenced "$UNLOAD_STOCK"
 nvdriver_detach_install_nodes /dev "$BIND_DEV_NODES" "$UNLOAD_STOCK"
 if nvdriver_open_pci_driver /sys; then
+  pci_driver_open=1
   for dev in "$nvdriver_pci_dir"/*:*:*.*; do
-    [ -e "$dev" ] || continue
-    printf '%s\n' "${dev##*/}" | sudo tee -- "$nvdriver_pci_dir/unbind" >/dev/null 2>&1 || true
+    if nvdriver_unbind_pci_device /sys "$dev" 2>/dev/null; then
+      unbound+=("${dev##*/}")
+      pci_device_fds+=("$pci_device_fd")
+    fi
   done
-  exec 9<&-
 fi
 if [ "$UNLOAD_STOCK" = "1" ]; then
   for m in nvidia_drm nvidia_modeset nvidia_uvm nvidia; do
@@ -389,7 +419,13 @@ fi
 for m in nvidia_rs_drm nvidia_rs_modeset nvidia_rs_peermem nvidia_rs_modeset_bridge nvidia_rs_uvm_bridge nvidia_rs; do
   # A short-circuiting grep can give lsmod SIGPIPE under pipefail.
   module_list=$(lsmod)
-  if grep -q "^$m " <<<"$module_list"; then sudo rmmod "$m"; fi
+  if grep -q "^$m " <<<"$module_list"; then
+    sudo rmmod "$m"
+    if [ "$m" = nvidia_rs ]; then
+      # The core removal succeeded; a later failure must not rebind anything.
+      close_install_pci_fds
+    fi
+  fi
 done
 module_list=$(lsmod)
 if grep -q '^nvidia_rs ' <<<"$module_list"; then
@@ -400,6 +436,7 @@ fi
 
 # Old nvdriver module is now absent: do not restore obsolete aliases after
 # a later installation/activation error. Retain the adopted new policy.
+close_install_pci_fds
 trap release_policy_lock EXIT
 if [ -n "${NVDRIVER_UDEV_BACKUP:-}" ]; then
   nvdriver_finish_udev commit

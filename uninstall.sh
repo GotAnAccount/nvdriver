@@ -214,16 +214,9 @@ if [ "$UNLOAD" = "1" ]; then
         if nvdriver_open_pci_driver /sys; then
           pci_driver_open=1
           for d in "$nvdriver_pci_dir"/*:*:*.*; do
-            bdf=${d##*/}
-            if ! { exec {pci_device_fd}< "$d"; } 2>/dev/null; then
-              continue
-            fi
-            if [[ "/proc/$BASHPID/fd/$pci_device_fd" -ef "/sys/bus/pci/devices/$bdf" ]] &&
-                printf '%s\n' "$bdf" | sudo tee -- "$nvdriver_pci_dir/unbind" >/dev/null; then
-              unbound+=("$bdf")
+            if nvdriver_unbind_pci_device /sys "$d"; then
+              unbound+=("${d##*/}")
               pci_device_fds+=("$pci_device_fd")
-            else
-              exec {pci_device_fd}<&-
             fi
           done
         fi
@@ -244,14 +237,7 @@ if [ "$UNLOAD" = "1" ]; then
           echo "WARN: $m is in use and stays loaded until the next boot (sudo fuser -v /dev/nvidia*; cat /sys/module/$m/refcnt)." >&2
           # The module stays loaded, so it takes back the GPUs this run unbound.
           for i in "${!unbound[@]}"; do
-            bdf=${unbound[i]}
-            # The bind write still looks up a BDF; userspace cannot make this check atomic with it.
-            if ! [[ "/proc/$BASHPID/fd/${pci_device_fds[i]}" -ef "/sys/bus/pci/devices/$bdf" ]]; then
-              echo "WARN: skipping rollback for $bdf: the original PCI device is no longer at that address." >&2
-              continue
-            fi
-            printf '%s\n' "$bdf" | sudo tee -- "$nvdriver_pci_dir/bind" >/dev/null ||
-              echo "WARN: could not rebind $bdf to the original nvdriver PCI instance." >&2
+            nvdriver_rebind_pci_device /sys "${unbound[i]}" "${pci_device_fds[i]}"
           done
           for pdev in ${unbound_plat[@]+"${unbound_plat[@]}"}; do
             echo "$pdev" | sudo tee /sys/bus/platform/drivers/nvidia_rs_gv11b/bind >/dev/null ||
@@ -262,7 +248,7 @@ if [ "$UNLOAD" = "1" ]; then
           exec {pci_device_fd}<&-
         done
         if [ "$pci_driver_open" = 1 ]; then
-          exec 9<&-
+          nvdriver_close_pci_driver
         fi
         continue
       fi

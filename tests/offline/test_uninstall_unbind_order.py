@@ -113,6 +113,10 @@ sudo() {
                 ln -snf /work/previous-driver /work/original-driver || return 99
                 mkdir "$driver" && ln -s /sys/module/nvidia "$driver/module" || return 99
             fi
+            if [ "$SWAP_PCI_MODULE" = 1 ] && [ "$2" = nvidia_rs ]; then
+                mv /work/sys/module/nvidia_rs /work/previous-module &&
+                    mkdir /work/sys/module/nvidia_rs || return 99
+            fi
             [ "$FAIL_RMMOD" != "$2" ] ;;
         umount) printf 'alias-umount:%s\n' "${@: -1}" >> /work/events;
             [ "$ALIAS_CASE" != owned-busy ] || return 1
@@ -243,7 +247,7 @@ class UninstallUnbindOrder(unittest.TestCase):
                  fuser_match_node='', fuser_same_rdev=False,
                  missing_private_source=False, custom_registry_name='zero',
                  pci_driver_name=CORE, pci_owner=CORE, swap_pci_driver=False,
-                 swap_pci_device=''):
+                 swap_pci_device='', swap_pci_module=False):
         with tempfile.TemporaryDirectory() as td:
             work = Path(td)
             driver = work / 'sys/bus/pci/drivers' / pci_driver_name
@@ -328,6 +332,7 @@ class UninstallUnbindOrder(unittest.TestCase):
                        '--setenv', 'FAIL_RMMOD', fail_rmmod,
                        '--setenv', 'SWAP_PCI_DRIVER', str(int(swap_pci_driver)),
                        '--setenv', 'SWAP_PCI_DEVICE', swap_pci_device,
+                       '--setenv', 'SWAP_PCI_MODULE', str(int(swap_pci_module)),
                        '--setenv', 'FUSER_BUSY', fuser_busy,
                        '--setenv', 'FUSER_STOCK_RM', fuser_stock_rm,
                        '--setenv', 'FAIL_BIND', fail_bind,
@@ -554,6 +559,13 @@ class UninstallUnbindOrder(unittest.TestCase):
         self.assertEqual(ops, [f'unbind:{swapped}', 'unbind:0000:02:00.0',
                                'rmmod:nvidia_rs', 'bind:0000:02:00.0'])
         self.assertIn(f'skipping rollback for {swapped}', stderr)
+
+    def test_rollback_skips_a_replaced_module(self):
+        bdf = '0000:01:00.0'
+        ops, stderr = self.exercise(modules=[CORE], devices=(bdf,), fail_rmmod=CORE,
+                                    swap_pci_module=True)
+        self.assertEqual(ops, [f'unbind:{bdf}', 'rmmod:nvidia_rs'])
+        self.assertIn(f'skipping rollback for {bdf}: the original nvdriver instance', stderr)
 
     def test_never_unbinds_from_the_stock_driver(self):
         ops, _ = self.exercise(modules=[CORE, 'nvidia'], pci_driver_name='nvidia', pci_owner='nvidia')
