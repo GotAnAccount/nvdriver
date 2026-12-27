@@ -235,7 +235,7 @@ nv_rs_check_module_pair() { # nv_rs_check_module_pair CONSUMER PROVIDER WHAT [PR
 # The module's GNU build ID, or failure if it cannot be read.
 nv_rs_module_file_build_id() { # nv_rs_module_file_build_id KO
     local notes id
-    notes="$(readelf -n -- "$1" 2>/dev/null)" || return 1
+    notes="$(LC_ALL=C readelf -n -- "$1" 2>/dev/null)" || return 1
     id="$(printf '%s\n' "${notes}" | sed -n 's/.*Build ID: \([0-9a-f]*\).*/\1/p' | head -n 1)"
     [ -n "${id}" ] || return 1
     printf '%s\n' "${id}"

@@ -12,17 +12,23 @@ class SameBuildTests(unittest.TestCase):
     def run_check(self, loaded_id, readelf_output=f"    Build ID: {ID.hex()}\n", readelf_exit=0):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
-            (tmp / "readelf").write_text(f"#!/bin/sh\nprintf '%s' '{readelf_output}'\nexit {readelf_exit}\n")
+            (tmp / "readelf").write_text(
+                "#!/bin/sh\n"
+                f"if [ \"$LC_ALL\" = C ]; then\n  printf '%s' '{readelf_output}'\n"
+                f"else\n  printf '%s\\n' '    Build-ID: {ID.hex()}'\nfi\n"
+                f"exit {readelf_exit}\n"
+            )
             (tmp / "readelf").chmod(0o755)
             (tmp / "sys/module/notes").mkdir(parents=True)
             if loaded_id is not None:
                 header = b"".join(n.to_bytes(4, "little") for n in (4, len(loaded_id), 3)) + b"GNU\0"
                 (tmp / "sys/module/notes/.note.gnu.build-id").write_bytes(header + loaded_id)
-            script = 'set -euo pipefail; PATH="$1:$PATH"; . "$2"; nv_rs_module_runs_file module x.ko "$1/sys"'
+            script = ('set -euo pipefail; PATH="$1:$PATH"; unset LC_ALL; export LANG=de_DE.UTF-8; '
+                      '. "$2"; nv_rs_module_runs_file module x.ko "$1/sys"')
             return subprocess.run(["bash", "-c", script, "bash", d, str(ROOT / "tools/desktop_release.sh")],
                                   capture_output=True).returncode
 
-    def test_the_same_build_passes(self):
+    def test_the_same_build_passes_under_a_non_english_locale(self):
         self.assertEqual(self.run_check(ID), 0)
 
     def test_another_build_with_the_same_c_sources_fails(self):
