@@ -31,7 +31,7 @@ lsmod() {
     cat "$FIXTURE/modules"
 }
 sudo() {
-    local bdf path device
+    local bdf path device signal
     case "$1" in
         mkdir|rm)
             # Only the temporary policy lock may be created or removed.
@@ -54,8 +54,10 @@ sudo() {
                     rm -- "$device/driver"
                     case "$SCENARIO" in
                         lsmod) touch "$FIXTURE/lsmod-fail" ;;
-                        unbind-term) kill -s TERM "$$" ;;
-                        unbind-int) kill -s INT "$$" ;;
+                        unbind-term|unbind-int)
+                            if [ "$SCENARIO" = unbind-term ]; then signal=TERM; else signal=INT; fi
+                            kill -s "$signal" 0
+                            sleep 1 ;;
                     esac ;;
                  bind)
                      if [[ "$SCENARIO" == failed-bind && "$bdf" == 0000:01:00.0 ]]; then return 1; fi
@@ -106,7 +108,7 @@ class InstallUnbindRollback(unittest.TestCase):
             fixture = Path(tmp)
             tools = fixture / "bin"
             tools.mkdir()
-            for name in ("cat", "dirname", "grep", "ln", "mkdir", "mv", "rm", "touch"):
+            for name in ("cat", "dirname", "grep", "ln", "mkdir", "mv", "rm", "sleep", "touch"):
                 (tools / name).symlink_to(shutil.which(name, path=os.defpath))
             sysfs = fixture / "sys"
             for name in ("nvidia_rs", "nvidia"):
@@ -136,7 +138,7 @@ class InstallUnbindRollback(unittest.TestCase):
                  "installer-teardown", str(ROOT / "tools/install_host_helpers.sh")],
                 env={"PATH": str(tools), "FIXTURE": tmp, "SCENARIO": scenario,
                      "DRIVER_NAME": driver_name},
-                text=True, capture_output=True, timeout=10,
+                text=True, capture_output=True, timeout=10, start_new_session=True,
             )
             events = (fixture / "events").read_text().splitlines()
             self.assertFalse((fixture / "run/lock/nvdriver-policy.lock").exists(), result.stderr)

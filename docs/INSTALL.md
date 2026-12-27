@@ -615,6 +615,10 @@ echo 0000:01:00.0 | sudo tee /sys/bus/pci/drivers/nvidia_rs/release_retained
 sudo rmmod nvidia_rs
 ```
 
+If `pci_stock_name=1` successfully registered the driver as `nvidia`, use
+`/sys/bus/pci/drivers/nvidia/release_retained` instead. Confirm that the
+directory's `module` symlink resolves to `/sys/module/nvidia_rs` before writing.
+
 Afterwards, `echo 0000:01:00.1 | sudo tee /sys/bus/pci/drivers_probe` binds a function again.
 
 Then load the module again; until it is reloaded it keeps refusing this GPU. When the write fails, nothing is freed. The kernel log has the error, and the GPU state before and after the reset if there was one:

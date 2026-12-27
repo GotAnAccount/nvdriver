@@ -91,13 +91,18 @@ nvdriver_close_pci_driver() {
 # On success the caller keeps the original device inode pinned for rollback.
 nvdriver_unbind_pci_device() {
   local sys="$1" dev="$2" bdf="${2##*/}"
+  local device="$sys/bus/pci/devices/$bdf"
   if ! { exec {pci_device_fd}< "$dev"; } 2>/dev/null; then
     return 1
   fi
   if nvdriver_owns_open_pci_driver "$sys" &&
-      [[ "/proc/$BASHPID/fd/$pci_device_fd" -ef "$sys/bus/pci/devices/$bdf" ]] &&
-      printf '%s\n' "$bdf" | sudo tee -- "$nvdriver_pci_dir/unbind" >/dev/null; then
-    return 0
+      [[ "/proc/$BASHPID/fd/$pci_device_fd" -ef "$device" &&
+         "$device/driver" -ef "$nvdriver_pci_dir" ]]; then
+    # A group signal can kill tee after the kernel has already detached the device.
+    printf '%s\n' "$bdf" | sudo tee -- "$nvdriver_pci_dir/unbind" >/dev/null || true
+    if [[ "/proc/$BASHPID/fd/$pci_device_fd" -ef "$device" && ! -L "$device/driver" ]]; then
+      return 0
+    fi
   fi
   exec {pci_device_fd}<&-
   return 1

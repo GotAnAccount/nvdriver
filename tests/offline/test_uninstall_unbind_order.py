@@ -86,10 +86,12 @@ sudo() {
                     case "${target##*/}" in
                         unbind)
                             printf 'unbind:%s\n' "$bdf" >> /work/events
-                            [ "$FAIL_UNBIND" != 1 ] && [ "$FAIL_UNBIND" != "$bdf" ] ;;
+                            [ "$FAIL_UNBIND" != 1 ] && [ "$FAIL_UNBIND" != "$bdf" ] &&
+                                rm -- "/work/sys/devices/$bdf/driver" ;;
                         bind)
                             printf 'bind:%s\n' "$bdf" >> /work/events
-                            [ "$FAIL_BIND" != 1 ] ;;
+                            [ "$FAIL_BIND" != 1 ] &&
+                                ln -s /work/original-driver "/work/sys/devices/$bdf/driver" ;;
                     esac ;;
                 /sys/bus/pci/drivers/*/unbind|/sys/bus/pci/drivers/*/bind)
                     printf 'unexpected:unpinned %s\n' "$*" >> /work/events; return 98 ;;
@@ -268,6 +270,7 @@ class UninstallUnbindOrder(unittest.TestCase):
                 (params / 'compat_chardev_major').write_text(compat_chardev + '\n')
             for bdf in devices:
                 (work / 'sys/devices' / bdf).mkdir(parents=True)
+                (work / 'sys/devices' / bdf / 'driver').symlink_to(f'/sys/bus/pci/drivers/{pci_driver_name}')
                 devices_dir = work / 'sys/bus/pci/devices'
                 devices_dir.mkdir(exist_ok=True)
                 (devices_dir / bdf).symlink_to(f'/sys/devices/{bdf}')
