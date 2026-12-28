@@ -41,7 +41,13 @@ for name, data, key in [('PRODUCT_INDEX', rows, 'devid'), ('LEGACY_INDEX', legac
     lines.append('];')
 out='\n'.join(lines)+'\n';dest=R/'src/nvidia/src/hardware/generated.rs'
 if '--check' in sys.argv:
-    if dest.read_text() != out:
+    try:
+        existing = dest.read_text()
+    except FileNotFoundError:
+        sys.exit(f"generated hardware tables missing: {dest.name}")
+    except (OSError, UnicodeError) as error:
+        sys.exit(f"generated hardware tables unreadable: {dest.name}: {error}")
+    if existing != out:
         sys.exit(f"generated hardware tables stale: {dest.name}")
 else:
     with TemporaryDirectory(dir=dest.parent) as directory:
