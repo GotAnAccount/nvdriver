@@ -945,6 +945,15 @@ class DriverBenchTest(unittest.TestCase):
         self.assertEqual(bench.metric_comparison(left, right, 5)[name][1], "worse")
         self.assertEqual(bench.metric_comparison(left, right, 99)[name][1], "within noise")
 
+    def test_compare_rejects_unrepresentable_bandwidth_ratio(self):
+        name = "d2d_gbps"
+        for stock, candidate in ((1e-300, 1e300), (1e300, 1e-300)):
+            with self.subTest(stock=stock, candidate=candidate):
+                left = capture("nvidia", {name: samples([stock] * 5, 32)})
+                right = capture("nvidia_rs", {name: samples([candidate] * 5, 32)})
+                with self.assertRaisesRegex(ValueError, "invalid d2d_gbps ratio"):
+                    bench.compare(left, right)
+
     def test_group_order_and_ranked_summary(self):
         names = [bench.metric_names(cases[0])[0] for cases in bench.GROUPS.values()]
         extra = list(bench.metric_names("vram_3072_mib"))
