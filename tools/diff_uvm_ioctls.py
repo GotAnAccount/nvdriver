@@ -231,8 +231,10 @@ def main() -> int:
         if name not in n6 or name not in n5:
             diffs += 1
             where = "only580" if name not in n6 else "only615"
-            print(f"{where:7s} {int(n5.get(name, n6.get(name))):#010x} {name}")
             layout = (l5 if name not in n6 else l6).get(t)
+            sizes = re.findall(r"total size \(bytes\):\s*(\d+)", layout or "") if name in n6 else []
+            size_note = f" ({sizes[-1]} bytes)" if sizes else ""
+            print(f"{where:7s} {int(n5.get(name, n6.get(name))):#010x} {name}{size_note}")
             if name in args.show and layout:
                 print("        " + layout.replace("\n", "\n        "))
             continue
