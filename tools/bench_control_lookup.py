@@ -147,7 +147,7 @@ def cpu_model(cpu=None):
         ), "")
         for line in info.splitlines():
             key, sep, value = line.partition(":")
-            if sep and key.strip().lower() in {"model name", "hardware", "cpu model"}:
+            if sep and key.strip().lower() in {"model name", "cpu model"}:
                 if value.strip():
                     return value.strip()
     except OSError:
