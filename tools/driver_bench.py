@@ -1541,7 +1541,10 @@ def digest_rows(a, b=None, context=None):
             if not (first and second):
                 verdict = "failed on one side"
             else:
-                verdict = "output matches" if first == second else "output differs"
+                same_digest = first == second or (
+                    share.digest(first) is not None and first.lower() == second.lower()
+                )
+                verdict = "output matches" if same_digest else "output differs"
                 if backend in mismatches:
                     verdict += " (different workloads)"
         yield escape_md(backend), escape_md(first or "missing"), escape_md(second or "missing"), verdict

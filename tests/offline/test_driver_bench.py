@@ -789,6 +789,8 @@ class DriverBenchTest(unittest.TestCase):
         self.assertIn(f"| {metric} | 200 tokens/s", compared)
         self.assertIn("| 1.100× | better |", compared)
         self.assertIn("output differs", compared)
+        right["llm"]["cuda"]["output_sha256"] = "A" * 64
+        self.assertIn("output matches", bench.compare(left, right))
         note = " ".join(llm.DISCLAIMER)
         self.assertEqual(compared.count(note), 1)
         self.assertLess(compared.index(f"| {metric} |"), compared.index(note))
