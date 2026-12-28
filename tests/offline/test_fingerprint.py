@@ -319,6 +319,32 @@ class RateLimit(unittest.TestCase):
 
 
 class IssueDedupTests(unittest.TestCase):
+    def test_issue_creation_uses_utc_instants_at_the_24_hour_cutoff(self):
+        now = datetime.datetime(2026, 12, 17, 12, tzinfo=datetime.timezone.utc)
+        cutoff = now - datetime.timedelta(days=1)
+        offsets = (datetime.timezone.utc, datetime.timezone(datetime.timedelta(hours=-5)))
+        repo = "example/project"
+        info = {"url": "https://example.invalid/runs/42", "headSha": "0123456789abcdef",
+                "jobs": [{"name": "build", "conclusion": "failure"}]}
+        for microseconds in (-1, 0, 1):
+            instant = cutoff + datetime.timedelta(microseconds=microseconds)
+            timestamps = [instant.astimezone(offset).isoformat() for offset in offsets]
+            timestamps.append(timestamps[0].replace("+00:00", "Z"))
+            for timestamp in timestamps:
+                dates = [now.isoformat()] * 4 + [timestamp]
+                issues = "\n".join(json.dumps({"number": n, "body": None, "createdAt": date})
+                                   for n, date in enumerate(dates, 1))
+                with self.subTest(timestamp=timestamp), patch.object(
+                    fp.datetime, "datetime", wraps=datetime.datetime,
+                ) as clock, patch.object(
+                    fp, "_gh", side_effect=[json.dumps(info), LOG_A, issues, ""],
+                ) as gh:
+                    clock.now.return_value = now
+                    self.assertEqual(fp.run(repo, 42, False), 0)
+                    clock.now.assert_called_once_with(datetime.timezone.utc)
+                    writes = [tuple(call.args[0][:2]) for call in gh.call_args_list[3:]]
+                    self.assertEqual(writes, [] if microseconds > 0 else [("issue", "create")])
+
     def test_new_issue_creation_stops_at_daily_cap(self):
         repo = "example/project"
         info = {"url": "https://example.invalid/runs/42", "headSha": "0123456789abcdef",
