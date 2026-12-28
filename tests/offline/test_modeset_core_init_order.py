@@ -67,7 +67,7 @@ struct nv_rs_kms_device {
 
 MOCKS = r"""
 enum event { ALLOC, BIND, PUSH, KICK, IDLE };
-static struct { enum event what; u32 id, value; } trace[256];
+static struct { enum event what; u32 id, value; const void *pb; } trace[256]; /* pb: PUSH only */
 static u32 trace_n, bind_st;
 static bool idle_ok;
 static u8 page[PAGE_SIZE], bar0[0x20000];
@@ -77,6 +77,7 @@ static void note(enum event what, u32 id, u32 value)
     assert(trace_n < 256U);
     trace[trace_n].what = what;
     trace[trace_n].id = id;
+    trace[trace_n].pb = NULL;
     trace[trace_n++].value = value;
 }
 static u32 readl(const u8 *p) { u32 v; memcpy(&v, p, sizeof(v)); return v; }
@@ -122,7 +123,12 @@ static u32 nv_rs_modeset_gsp_bind_ctxdma(u32 g, u32 c, u32 ch, u32 ctx)
     return ctx == NV_KMS_H_SYNC_PB_CTX ? bind_st : 0;
 }
 static bool nvdisp_pb_make_room(void *c, void *pb, u32 *put, u32 n) { (void)c; (void)pb; (void)put; (void)n; return true; }
-static void nvdisp_pb_push1(void *pb, u32 *put, u32 m, u32 v) { (void)pb; *put += 8U; note(PUSH, m, v); }
+static void nvdisp_pb_push1(void *pb, u32 *put, u32 m, u32 v)
+{
+    *put += 8U;
+    note(PUSH, m, v);
+    trace[trace_n - 1U].pb = pb;
+}
 static void nvdisp_pb_kickoff(void *ch, u32 put) { note(KICK, (u32)((u8 *)ch - bar0), put); }
 static bool nvdisp_pb_wait_idle(void *ch, u32 put) { note(IDLE, (u32)((u8 *)ch - bar0), put); return idle_ok; }
 static void ca_capture_boot_route(struct nv_rs_kms_device *d, u32 n) { (void)d; (void)n; }
@@ -171,21 +177,20 @@ static void check_no_window_or_cursor(void)
 }
 static void check_order(u32 core)
 {
-    int core_ch, win0, kick, idle, last_push = -1;
+    int core_ch, kick, idle, last_push = -1;
 
     run(core);
     core_ch = find(ALLOC, NV_KMS_H_CORE_CH);
-    win0 = find(ALLOC, NV_KMS_H_WIN_CH_BASE);
     kick = find(KICK, 0);
     idle = find(IDLE, 0);
     for (u32 i = 0; i < trace_n; i++)
         if (trace[i].what == PUSH) {
-            assert(!touches_scanout(trace[i].id));
+            assert(trace[i].pb == &dev.core_pb && !touches_scanout(trace[i].id));
             last_push = (int)i;
         }
 
-    /* The core has consumed all of its init methods before the first window channel exists. */
-    assert(core_ch >= 0 && core_ch < last_push && last_push < kick && kick < idle && idle < win0);
+    /* The core has consumed all of its init methods before any window channel exists (below). */
+    assert(core_ch >= 0 && core_ch < last_push && last_push < kick && kick < idle);
     assert(trace[kick].value == dev.core_put && trace[idle].value == dev.core_put);
     if (nvdisp_core_is_c9_plus(&dev)) {
         assert(find(PUSH, NVDISP_CORE_SET_NOTIFIER_ADDR_LO) > core_ch);
@@ -193,12 +198,17 @@ static void check_order(u32 core)
         int bind = find(BIND, NV_KMS_H_SYNC_PB_CTX);
 
         assert(core_ch < bind && bind < find(PUSH, NVDISP_CORE_SET_CONTEXT_DMA_NOTIFIER));
+        assert(trace[bind].value == NV_KMS_H_CORE_CH);
     }
     for (u32 w = 0; w < 8U; w++)
         assert(find(PUSH, NVDISP_CORE_WIN_SET_CTRL_BASE + w * 0x80U + NVDISP_CORE_WIN_USAGE_BOUNDS_OFF) > core_ch);
-    for (u32 h = 0; h < NV_RS_KMS_MAX_HEADS; h++)
-        assert(dev.win_ready[h] && dev.cursor_ready[h] &&
-               find(ALLOC, NV_KMS_H_WIN_CH_BASE + h) < find(ALLOC, NV_KMS_H_CURSOR_CH_BASE + h));
+    for (u32 h = 0; h < NV_RS_KMS_MAX_HEADS; h++) {
+        int win = find(ALLOC, NV_KMS_H_WIN_CH_BASE + h);
+
+        /* idle >= 0, so a missing window or cursor allocation (-1) fails too */
+        assert(idle < win && win < find(ALLOC, NV_KMS_H_CURSOR_CH_BASE + h));
+        assert(dev.win_ready[h] && dev.cursor_ready[h]);
+    }
     assert(dev.hw_channels_ready);
 }
 
