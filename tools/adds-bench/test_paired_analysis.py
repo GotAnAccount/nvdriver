@@ -37,6 +37,7 @@ class PairedRunTests(unittest.TestCase):
                "median_host_batch_ns":v,"median_process_cpu_ns":v}
             return m,s
         reader = patch("paired_analysis.read_run", side_effect=fixture)
+        self.fixture = fixture
         reader.start()
         self.addCleanup(reader.stop)
 
@@ -73,6 +74,22 @@ class PairedRunTests(unittest.TestCase):
                     self.observed = {(7, arm): row}
                     with self.assertRaises(ValueError):
                         self.compare_runs()
+
+    def test_timeline_pair_rejects_different_vulkan_driver_files(self):
+        entries = [dict(entry, case="timeline-1-idle", mode="timeline") for entry in self.entries]
+        driver_files = {}
+        def timeline_fixture(path):
+            metadata, summary = self.fixture(path)
+            metadata["mode"] = "timeline"
+            metadata["vulkan_driver_files"] = driver_files.get((path.parent.name, path.name), "nvidia.json")
+            return metadata, summary
+
+        with patch("paired_analysis.read_run", side_effect=timeline_fixture):
+            self.assertEqual(compare(entries, Path("/unused"), "timeline-1-idle")["case"],
+                             "timeline-1-idle")
+            driver_files["7", "nvdriver"] = "other.json"
+            with self.assertRaisesRegex(ValueError, "unmatched configuration or binary"):
+                compare(entries, Path("/unused"), "timeline-1-idle")
 
     def test_first_candidate_cannot_disagree_with_first_stock_gpu(self):
         self.entries[0]["order"] = ["nvdriver", "stock"]
