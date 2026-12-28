@@ -48,6 +48,8 @@ def main():
     _, marker, property_text = header.partition('// 124 PDB properties')
     if not marker:
         raise SystemExit(f"missing PDB property section in {header_path}")
+    # Do not let declarations in a following section or struct fill missing slots.
+    property_text = property_text.split('// 124 PDB properties', 1)[0].split('};', 1)[0]
     properties = property_text.split('NvBool ')
     expected = {0x915: 'IS_CONNECTED', 0x917: 'IN_FULLCHIP_RESET', 0x918: 'IN_SECONDARY_BUS_RESET', 0x919: 'IN_GC6_RESET', 0x926: 'SECONDARY_BUS_RESET_PENDING'}
     for offset, name in expected.items():
