@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import sys
+import io
+import json
 import types
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 from pathlib import Path
 
@@ -26,6 +29,21 @@ SAMPLE_OBJDUMP = """
 
 
 class OracleCoverageTests(unittest.TestCase):
+    def test_cli_keeps_oracle_diagnostics_out_of_json_stdout(self) -> None:
+        def profile(script_path, *, symbols):
+            print("synthetic oracle diagnostic")
+            return {"functions": [], "exit_code": 7}
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with (
+            patch.object(oc, "profile_oracle_script", side_effect=profile),
+            redirect_stdout(stdout),
+            redirect_stderr(stderr),
+        ):
+            self.assertEqual(oc.main(["synthetic.py"]), 7)
+        self.assertEqual(json.loads(stdout.getvalue()), {"functions": [], "exit_code": 7})
+        self.assertEqual(stderr.getvalue(), "synthetic oracle diagnostic\n")
+
     def test_executed_functions_keeps_overlaps_but_excludes_end_addresses(self) -> None:
         functions = [(30, 2, "gap"), (10, 10, "outer"), (12, 4, "inner"), (20, 0, "point")]
         self.assertEqual(oc.executed_functions(functions, {13, 20, 32}), ["inner", "outer", "point"])
