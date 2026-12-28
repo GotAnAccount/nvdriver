@@ -418,7 +418,9 @@ else
 fi
 echo "cargo test exit status: $test_status (see $LOGS/test.log)"
 awk -v status="$test_status" '
-    /^test result: (ok|FAILED)\. [0-9]+ passed; [0-9]+ failed;/ {p+=$4; f+=$6; n++}
+    /^test result: (ok|FAILED)\. [0-9]+ passed; [0-9]+ failed; [0-9]+ ignored; [0-9]+ measured; [0-9]+ filtered out(; finished in [0-9]+\.[0-9]+s)?$/ {
+        p+=$4; f+=$6; n++
+    }
     END {
         if (n) print "observed tests passed",p+0,"failed",f+0,"(completed suites only)"
         else print "test counts unavailable (no completed suite summaries)"

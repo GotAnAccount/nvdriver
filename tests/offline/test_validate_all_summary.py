@@ -49,12 +49,14 @@ class ValidateSummaryTests(unittest.TestCase):
         self.assertIn("observed tests passed 4 failed 0", result.stdout)
 
     def test_abort_after_completed_suite(self):
-        result = self.run_validation(PASS + "fatal runtime error: stack overflow\n", 101)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("FAIL test", result.stdout)
-        self.assertIn("cargo test exit status: 101", result.stdout)
-        self.assertIn("partial; cargo test failed", result.stdout)
-        self.assertIn("observed tests passed 2 failed 0", result.stdout)
+        for tail in ("fatal runtime error: stack overflow\n", "test result: ok. 99 passed; 0 failed;"):
+            with self.subTest(tail=tail):
+                result = self.run_validation(PASS + tail, 101)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("FAIL test", result.stdout)
+                self.assertIn("cargo test exit status: 101", result.stdout)
+                self.assertIn("partial; cargo test failed", result.stdout)
+                self.assertIn("observed tests passed 2 failed 0", result.stdout)
 
     def test_failure_without_results(self):
         result = self.run_validation("error: compilation failed\n", 101)
