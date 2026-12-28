@@ -23,7 +23,10 @@ class BuildGateTests(unittest.TestCase):
         successes = ["success"] * len(self.gate["needs"])
         cases = [(successes, 0), ([], 1)]
         for result in ("failure", "cancelled", "skipped"):
-            cases.append(([*successes[:-1], result], 1))
+            for index in range(len(successes)):
+                results = successes.copy()
+                results[index] = result
+                cases.append((results, 1))
         for results, expected in cases:
             with self.subTest(results=results):
                 verdict = subprocess.run(
