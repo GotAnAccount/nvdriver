@@ -1952,9 +1952,10 @@ Existing entries keep their original numbers.
   hub PCE masks (`0x20802a0e`, in `kceGetMappings_GB202`) and for the PCE config of the scrub LCEs (`0x20802a0f`, type
   3), sends the map (`0x20802a0d`) and syncs the class database again. A GPU keeps its largest map for later loads.
 - **nvdriver:** on GB202, GB203, GB205, GB206 and GB207 with the 580 GSP-RM it sends the scrub query, the map and the
-  last sync only. A refused request or a reply that names too few engines leaves GSP-RM's boot map, where stock fails
-  the load. The step is skipped once GSP-RM has left a request unanswered. If the map may have been taken and the last
-  sync gives no mask, the load fails as on stock. With a 615 or later GSP-RM no map is sent.
+  last sync only. A refused query or update leaves GSP-RM's boot map (stock fails the load on a refused update). So
+  does a reply that names too few LCEs or too few of the four PCEs, which stock does not check. The step is skipped
+  once GSP-RM has left a request unanswered. If the map may have been taken and the last sync gives no mask, the load
+  fails as on stock. With a 615 or later GSP-RM no map is sent.
 - **Why:** the GB202 map depends on the scrub reply alone: `kceMapAsyncLceDefault_GB202` only clears bits in the hub
   masks, and nvdriver does not use the decompression mask. The control layouts are not verified for later releases.
 - **Stock's likely reason:** guess: the load path is shared with chips whose maps do use the hub masks.

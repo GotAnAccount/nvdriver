@@ -3139,16 +3139,18 @@ fn write_pce_lce_v2(
 /// `kceGetNvlinkAutoConfigCeValues_GA100`): each of the at most two scrub LCEs GSP-RM names, from LCE 4 up, takes the
 /// next `numPces` PCEs, and GRCE 0 shares the odd one. `cfg` is the CE_GET_PCE_CONFIG_FOR_LCE_TYPE reply for
 /// [`CE_LCE_TYPE_SCRUB`], `out` the UPDATE_PCE_LCE_MAPPINGS_V2 params. Returns exposeCeMask. A reply that names too
-/// few PCEs or LCEs is an error: stock would index its map with -1.
+/// few PCEs or LCEs is an error: stock would index its map with -1, or expose an LCE whose PCEs do not exist.
 pub fn gb202_pce_lce_map(cfg: &[u8], out: &mut [u8]) -> Result<u32> {
     const PCES: usize = 4; // NV_CE_BASE_PCE2LCE_CONFIG__SIZE_1 (gb202 dev_ce_base.h)
+    const PCE_MASK: u32 = (1 << PCES) - 1; // a reply bit at or above PCES names no PCE
     const ASYNC_LCES: u32 = !0xf; // NV_CE_EVEN_ASYNC_LCE_MASK | NV_CE_ODD_ASYNC_LCE_MASK
     const ODD_ASYNC_LCES: u32 = 0xaaaa_aaa0;
     if cfg.len() < CE_PCE_CONFIG_BYTES || out.len() < CE_PCE_LCE_V2_BYTES {
         return Err(Error::Truncated);
     }
     let (per_lce, num_lces) = (rd32(cfg, 8)?, rd32(cfg, 0xc)?);
-    let (mut pces, mut lces) = (rd32(cfg, 0x10)?, rd32(cfg, 0x14)? & ASYNC_LCES);
+    let mut pces = rd32(cfg, 0x10)? & PCE_MASK;
+    let mut lces = rd32(cfg, 0x14)? & ASYNC_LCES;
     if num_lces > 2 {
         return Err(Error::BadLayout); // NV_ERR_INVALID_STATE
     }
@@ -9659,6 +9661,17 @@ mod tests {
         assert_eq!(
             gb202_pce_lce_map(&cfg(2, 2, 0x7, 0x30), &mut out),
             Err(Error::NotFound)
+        );
+        // PCEs from 4 on do not exist: LCE 5 is not exposed on them
+        for pce_mask in [0x33, 0xf0, 0xffff_fff3] {
+            assert_eq!(
+                gb202_pce_lce_map(&cfg(2, 2, pce_mask, 0x30), &mut out),
+                Err(Error::NotFound)
+            );
+        }
+        assert_eq!(
+            gb202_pce_lce_map(&cfg(2, 2, 0xffff, 0x30), &mut out),
+            Ok(0x30)
         );
         assert_eq!(
             gb202_pce_lce_map(&cfg(2, 2, 0xf, 0x1f), &mut out),
