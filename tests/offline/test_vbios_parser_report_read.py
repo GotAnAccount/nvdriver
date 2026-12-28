@@ -19,16 +19,20 @@ class ParserReportReadTests(unittest.TestCase):
             payload = b"synthetic"
             source.write_bytes(payload)
             key = hashlib.sha256(payload).hexdigest() + ".image"
-            replay.write_text(f'{{"key": "{key}", "dcb": {{"ok": false}}}}\n{{"key":\n')
+            valid_row = f'{{"key": "{key}", "dcb": {{"ok": false}}}}\n'
             existing = b'{"previous": true}\n'
-            report.write_bytes(existing)
-            stderr = io.StringIO()
-            with patch.object(corpus, "nvidia_image", return_value=(0, 0x174d)), \
-                    contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as exit_status:
-                corpus.main([str(source), "--checks", "ccb", "--parser-jsonl", str(replay), "--json", str(report)])
-            self.assertEqual(exit_status.exception.code, 2)
-            self.assertIn(f"{replay}:2:", stderr.getvalue())
-            self.assertEqual(report.read_bytes(), existing)
+            for bad_row, message in (('{"key":', "invalid JSON"), ("null", "expected a JSON object")):
+                with self.subTest(bad_row=bad_row):
+                    replay.write_text(valid_row + bad_row + "\n")
+                    report.write_bytes(existing)
+                    stderr = io.StringIO()
+                    with patch.object(corpus, "nvidia_image", return_value=(0, 0x174d)), \
+                            contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as exit_status:
+                        corpus.main([str(source), "--checks", "ccb", "--parser-jsonl", str(replay), "--json", str(report)])
+                    self.assertEqual(exit_status.exception.code, 2)
+                    self.assertIn(f"{replay}:2:", stderr.getvalue())
+                    self.assertIn(message, stderr.getvalue())
+                    self.assertEqual(report.read_bytes(), existing)
 
     def test_unreadable_replay_is_a_cli_error_without_a_report(self):
         with TemporaryDirectory() as directory:

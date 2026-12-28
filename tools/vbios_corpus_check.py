@@ -838,13 +838,15 @@ def main(argv=None):
             except (OSError, subprocess.CalledProcessError) as e:
                 print(f"harness failed: {e}", file=sys.stderr)
                 return 2
+        source = a.parser_jsonl or "harness output"
         for lineno, line in enumerate(src.splitlines(), 1):
             if line.strip():
                 try:
                     r = json.loads(line)
                 except json.JSONDecodeError as exc:
-                    source = a.parser_jsonl or "harness output"
                     ap.error(f"{source}:{lineno}:{exc.colno}: invalid JSON: {exc.msg}")
+                if not isinstance(r, dict):
+                    ap.error(f"{source}:{lineno}: expected a JSON object")
                 parser[r.pop("key")] = r
     del staged
     # ---- compare
