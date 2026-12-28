@@ -142,6 +142,12 @@ def table(text, name):
     return text[m.start():text.index("];", m.start())]
 
 
+def layout_size(layout: str) -> int | None:
+    # GDB prints nested aggregate sizes before the enclosing type's size.
+    sizes = re.findall(r"total size \(bytes\):\s*(\d+)", layout)
+    return int(sizes[-1]) if sizes else None
+
+
 def check_rust(n5, n6, l6, profile: str) -> int:
     src = Path(__file__).resolve().parents[1] / "src/nvidia/src"
     rs = (src / "uvm/ioctl.rs").read_text()
@@ -181,14 +187,14 @@ def check_rust(n5, n6, l6, profile: str) -> int:
         if params_of(name) not in l6:
             continue  # no params struct (collect has every struct the headers declare)
         body = l6[params_of(name)]
-        size6 = re.search(r"total size \(bytes\):\s*(\d+)", body)
+        size6 = layout_size(body)
         st6 = re.search(r"/\* *(\d+) *\| *4 \*/ NV_STATUS rmStatus", body)
-        if not size6 or not st6:
+        if size6 is None or not st6:
             errors.append(f"{nm} {cmd:#x}: {params_of(name)} has no size or rmStatus in its 615 layout")
             continue
         checked += 1
-        if (size, st) != (int(size6.group(1)), int(st6.group(1))):
-            errors.append(f"{nm} {cmd:#x}: route ({size:#x}, {st:#x}) != 615 ({int(size6.group(1)):#x}, "
+        if (size, st) != (size6, int(st6.group(1))):
+            errors.append(f"{nm} {cmd:#x}: route ({size:#x}, {st:#x}) != 615 ({size6:#x}, "
                           f"{int(st6.group(1)):#x})")
     for cmd in sorted(set(int(v) for v in n6.values()) - set(active)):
         name = by_number[cmd]
@@ -237,11 +243,11 @@ def main() -> int:
                 print("        " + layout.replace("\n", "\n        "))
             continue
         a, b = l5.get(t), l6.get(t)
-        size = re.search(r"total size \(bytes\):\s*(\d+)", b or "")
+        size = layout_size(b or "")
         same = n5[name] == n6[name] and a == b
         diffs += not same
         print(f"{'same' if same else 'DIFF':7s} {int(n6[name]):#010x} {name} "
-              f"({size.group(1) if size else 'no params struct'} bytes)")
+              f"({size if size is not None else 'no params struct'} bytes)")
         if not same:
             if n5[name] != n6[name]:
                 print(f"        number {int(n5[name]):#x} -> {int(n6[name]):#x}")
