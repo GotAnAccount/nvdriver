@@ -68,6 +68,7 @@ or manually switching drivers. Never use a failed capture for paired analysis.
   barriers; validation-layer qualification is outstanding.
 
 ## Paired study plan (not yet executed)
+    mkdir -p evidence
     python -B paired_plan.py --seed 1302 --pairs 8 --rounds 100 --output evidence/paired-plan-001.json
 
 The schedule balances stock-first and candidate-first order per case,
