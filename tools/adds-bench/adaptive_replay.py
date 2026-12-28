@@ -190,6 +190,7 @@ def evaluate(training, holdout, trace, decision_ns=DECISION_NS):
 
 def report(training_text, holdout_text, traces, decision_ns=DECISION_NS):
     require(math.isfinite(decision_ns) and decision_ns >= 0, "invalid decision cost")
+    require(traces, "no traces to evaluate")
     training, holdout = load_calibration(training_text), load_calibration(holdout_text)
     require(training != holdout, "holdout must be a separate calibration session")
     results = {name: evaluate(training, holdout, t, decision_ns) for name, t in traces.items()}

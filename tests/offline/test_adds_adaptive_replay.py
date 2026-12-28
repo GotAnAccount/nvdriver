@@ -81,7 +81,11 @@ class CostTests(unittest.TestCase):
 class ReportTests(unittest.TestCase):
     def test_same_measurements_are_not_a_holdout(self):
         with self.assertRaisesRegex(ValueError, "separate calibration"):
-            ar.report(calibration(), calibration() + "\n", {})
+            ar.report(calibration(), calibration() + "\n", {"t": [ar.Epoch(BIG, 1, 0)]})
+
+    def test_an_empty_trace_set_cannot_pass_the_gate(self):
+        with self.assertRaisesRegex(ValueError, "no traces"):
+            ar.report(calibration(), calibration(scan=10), {})
 
     def test_costs_come_from_holdout_and_decisions_from_training(self):
         trace = [ar.Epoch(BIG, 100, 0)] * 10
