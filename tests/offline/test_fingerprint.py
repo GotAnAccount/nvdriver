@@ -319,6 +319,22 @@ class RateLimit(unittest.TestCase):
 
 
 class IssueDedupTests(unittest.TestCase):
+    def test_existing_open_issue_is_only_commented_once(self):
+        repo = "example/project"
+        url = "https://example.invalid/runs/42"
+        sha = "0123456789abcdef"
+        info = {"url": url, "headSha": sha, "jobs": [{"name": "build", "conclusion": "failure"}]}
+        marker = fp.fingerprint(LOG_A, ["build"])
+        issue = {"number": 8, "state": "open", "body": f"<!-- {fp.MARKER}: {marker} -->"}
+        with patch.object(
+            fp, "_gh", side_effect=[json.dumps(info), LOG_B, json.dumps(issue), "", ""],
+        ) as gh:
+            self.assertEqual(fp.run(repo, 42, False), 0)
+            self.assertEqual([call.args[0] for call in gh.call_args_list[3:]], [
+                ["issue", "comment", "8", "-R", repo,
+                 "--body", f"Same failure again: run {url} at `{sha[:12]}`."],
+            ])
+
     def test_issue_creation_uses_utc_instants_at_the_24_hour_cutoff(self):
         now = datetime.datetime(2026, 12, 17, 12, tzinfo=datetime.timezone.utc)
         cutoff = now - datetime.timedelta(days=1)
