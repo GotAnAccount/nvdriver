@@ -1375,13 +1375,17 @@ def cell(entry):
 
 
 def llm_workload(data):
+    def digest_key(value):
+        digest = share.digest(value)
+        return digest.lower() if digest is not None else value
+
     runtime = data.get("runtime", {})
     artifacts = data.get("artifacts", {})
     # Different source and release builds can target different GPU
     # instructions even when they share a llama.cpp commit.
-    return (data.get("model", {}).get("sha256"), data.get("compute_capability"),
+    return (digest_key(data.get("model", {}).get("sha256")), data.get("compute_capability"),
             runtime.get("tag"), runtime.get("origin"), runtime.get("version"),
-            {key: value["sha256"] for key, value in artifacts.items() if key != "model"})
+            {key: digest_key(value["sha256"]) for key, value in artifacts.items() if key != "model"})
 
 
 def group_metrics(names):
