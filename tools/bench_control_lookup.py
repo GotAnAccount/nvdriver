@@ -135,17 +135,24 @@ fn main() {
 }
 '''
 
-def cpu_model():
-    """Best-effort CPU identity without hostnames or hardware serial numbers."""
+def cpu_model(cpu=None):
+    """Best-effort model of the CPU selected for pinning."""
+    if cpu is None:
+        return "unavailable"
     try:
-        for line in Path("/proc/cpuinfo").read_text().splitlines():
+        info = Path("/proc/cpuinfo").read_text()
+        info = next((
+            block for block in re.split(r"\n[ \t]*\n", info)
+            if re.search(rf"^processor[ \t]*:[ \t]*{cpu}[ \t]*$", block, re.M)
+        ), "")
+        for line in info.splitlines():
             key, sep, value = line.partition(":")
             if sep and key.strip().lower() in {"model name", "hardware", "cpu model"}:
                 if value.strip():
                     return value.strip()
     except OSError:
         pass
-    return platform.processor() or "unavailable"
+    return "unavailable"
 
 
 def linear_baseline(source):
@@ -241,7 +248,9 @@ def main():
     print(json.dumps({
         "baseline": base, "table_sha256": hashlib.sha256(table).hexdigest(),
         "candidate_sha256": hashlib.sha256(lookup).hexdigest(),
-        "architecture": platform.machine(), "cpu_model": cpu_model(), "cpu_affinity": args.cpu,
+        "architecture": platform.machine(),
+        "cpu_model": cpu_model() if args.cpu is None else cpu_model(args.cpu),
+        "cpu_affinity": args.cpu,
         "kernel_release": platform.release(),
         "rustc": subprocess.check_output(
             ["rustc", "--version"], cwd=ROOT, text=True, timeout=TOOL_TIMEOUT
