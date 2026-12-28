@@ -136,7 +136,8 @@ def test_list(include_metrics=False):
     for name, description in TEST_HELP.items():
         line = f"  {name:<18} {description}"
         if include_metrics:
-            metrics = ", ".join(f"{metric['name']} ({metric['unit']}, {metric['direction']})"
+            metrics = ", ".join(f"{metric['name']} ({metric['unit']}, "
+                                f"{metric['direction'] if metric['ranked'] else 'unranked'})"
                                 for metric in catalogue_metrics(name))
             line += f" | Metrics: {metrics}"
         lines.append(line)
@@ -233,8 +234,17 @@ def catalogue_metrics(name):
     for case in cases:
         for metric in metric_names(case):
             unit, direction = metric_units(metric)
-            metrics.append({"name": metric, "unit": unit, "direction": direction})
+            metrics.append({"name": metric, "unit": unit, "direction": direction,
+                            "ranked": not metric_comparison_exception(metric)})
     return metrics
+
+
+def metric_comparison_exception(name):
+    if name.startswith("llm_") and name.endswith("_load_ms"):
+        return "not comparable"
+    if name.endswith("_model_mib"):
+        return "buffer size differs"
+    return None
 
 
 def stats(values):
@@ -1490,11 +1500,12 @@ def metric_comparison(a, b, min_effect, context=None):
     rows = {}
     for name in a["metrics"].keys() | b["metrics"].keys():
         left, right = a["metrics"].get(name), b["metrics"].get(name)
+        exception = metric_comparison_exception(name)
         have_left, have_right = (bool(entry and entry["stats"]) for entry in (left, right))
         # The cache state during the timed load cannot be confirmed, so keep
         # the raw timings visible and unranked.
-        if (have_left or have_right) and name.startswith("llm_") and name.endswith("_load_ms"):
-            rows[name] = (None, "not comparable")
+        if (have_left or have_right) and exception == "not comparable":
+            rows[name] = (None, exception)
             continue
         if not (have_left and have_right):
             rows[name] = (None, "failed on one side" if have_left != have_right else "unavailable")
@@ -1515,8 +1526,8 @@ def metric_comparison(a, b, min_effect, context=None):
         elif ((0.5 <= ratio <= 2 and abs(delta) <= spread) or
               aa["median"] * (1 - min_effect / 100) <= bb["median"] <= aa["median"] * (1 + min_effect / 100)):
             verdict = "within noise"
-        elif name.endswith("_model_mib"):
-            verdict = "buffer size differs"
+        elif exception:
+            verdict = exception
         else:
             better = (delta > 0) == (left["direction"] == "higher")
             verdict = "better" if better else "worse"

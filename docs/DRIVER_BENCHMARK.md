@@ -375,8 +375,9 @@ GPU bring-up issue form, or include the result in a field report PR.
 - Read `python3 tools/driver_bench.py --list --json` for the test catalogue.
   Each entry's `metrics` array gives the names, units and directions also
   shown in the text catalogue. The `llm` entry includes both CUDA and Vulkan
-  metrics. Directions describe capture metadata; model load times and model
-  buffer sizes are treated separately from speed rankings.
+  metrics. Directions describe capture metadata. The JSON field `ranked`
+  indicates whether a metric can enter speed rankings; the text catalogue
+  labels model load times and model buffer sizes `unranked`.
   Download sizes and timings are estimates for the default test configuration.
 - Ask the user before enabling an opt-in or driver-unloading test. Use
   the catalogue’s `ask_user` text and pass `--yes` only with their consent.

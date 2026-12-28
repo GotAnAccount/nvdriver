@@ -341,14 +341,37 @@ class DriverBenchTest(unittest.TestCase):
             expected[case] = []
             for name in metrics:
                 unit, direction = units[name.rsplit("_", 1)[1]]
-                expected[case].append({"name": name, "unit": unit, "direction": direction})
+                expected[case].append({"name": name, "unit": unit, "direction": direction,
+                                       "ranked": not name.endswith(("_load_ms", "_model_mib"))})
         self.assertEqual({row["name"]: row["metrics"] for row in bench.test_catalogue()}, expected)
         lines = [line.partition(" | Metrics: ") for line in bench.test_list(include_metrics=True).splitlines()]
         self.assertEqual([heading for heading, _, _ in lines], bench.test_list().splitlines())
         for heading, _, metrics in lines:
             case = heading.split()[0]
             self.assertEqual(metrics, ", ".join(
-                f"{metric['name']} ({metric['unit']}, {metric['direction']})" for metric in expected[case]))
+                f"{metric['name']} ({metric['unit']}, "
+                f"{metric['direction'] if metric['ranked'] else 'unranked'})" for metric in expected[case]))
+
+    def test_catalogue_agrees_with_report_units_and_ranking(self):
+        examples = {
+            "init_us": ("us", "lower", True, "2 ms", "better"),
+            "d2d_gbps": ("GB/s", "higher", True, "2000 GB/s", "worse"),
+            "managed_gpu_first_touch_pages_per_s": ("pages/s", "higher", True, "2 k pages/s", "worse"),
+            "llm_cuda_tg128_tps": ("tokens/s", "higher", True, "2000 tokens/s", "worse"),
+            "llm_cuda_load_ms": ("ms", "lower", False, "2 s", "not comparable"),
+            "llm_cuda_cuda_model_mib": ("MiB", "lower", False, "2000 MiB", "buffer size differs"),
+        }
+        catalogue = {metric["name"]: metric for case in bench.test_catalogue() for metric in case["metrics"]}
+        left, right = (capture(module, {name: samples([value]) for name in examples}, reps=1)
+                       for module, value in (("nvidia", 2000), ("nvidia_rs", 1000)))
+        report = bench.compare(left, right)
+        for name, (unit, direction, ranked, display, verdict) in examples.items():
+            with self.subTest(metric=name):
+                entry = catalogue[name]
+                self.assertEqual((entry["unit"], entry["direction"], entry["ranked"]), (unit, direction, ranked))
+                row = next(line for line in report.splitlines() if line.startswith(f"| {name} |"))
+                self.assertTrue(row.startswith(f"| {name} | {display} ("), row)
+                self.assertEqual(row.split("|")[-2].strip().removesuffix(" [1]"), verdict)
 
     def test_noninteractive_capture_never_prompts(self):
         result = capture("nvidia", {"init_us": samples([100] * 5)})
