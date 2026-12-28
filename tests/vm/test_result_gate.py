@@ -11,6 +11,27 @@ from guest_results import GP100_CHECKS, validate_gp100_result, validate_guest_re
 
 
 class ResultGate(unittest.TestCase):
+    def test_batch_pairs_reject_incomplete_numeric_rows_and_missing_fields(self):
+        prefix = "NV_RS_VM_PAGE_BATCH_PAIR "
+        rows = [prefix + json.dumps(dict(pages=pages, pair=pair, maps=8, scalar_ns=123, batch_ns=100))
+                for pages in (16, 512) for pair in range(16)]
+        block_start = "NV_RS_VM_PAGE_BATCH_BEGIN\n"
+        block_end = "\nNV_RS_VM_PAGE_BATCH_END\n"
+        good_block = block_start + "\n".join(rows) + block_end
+        setup = "NV_RS_VM_PAGE_BATCH_CAPABILITY 1\nNV_RS_VM_PAGE_BATCH_USER_MODE 1\n" * 2
+
+        def pair_errors(block):
+            errors = validate_guest_results([{}, {}], setup + good_block + block, False)
+            return [error for error in errors if error.endswith("page batch pairs")]
+
+        self.assertEqual(pair_errors(good_block), [])
+        for damaged in (
+            rows + [prefix + '{"pages":512,"pair":15,"batch_ns":10'],
+            rows[:-1] + [prefix + '{"pages":512,"pair":15,"maps":8,"scalar_ns":123}'],
+        ):
+            with self.subTest(last=damaged[-1]):
+                self.assertTrue(pair_errors(block_start + "\n".join(damaged) + block_end))
+
     def test_incomplete_and_differently_typed_json_records_are_rejected(self):
         report = json.loads((ROOT / "reports/vm-adapter-validation.json").read_text(encoding="utf-8"))
         serial = (ROOT / "reports/vm-adapter-serial.log").read_text(encoding="utf-8")
