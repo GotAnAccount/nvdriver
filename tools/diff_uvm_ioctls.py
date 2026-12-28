@@ -122,7 +122,10 @@ def collect(root: Path, tmp: Path, tag: str):
     layouts = {}
     for chunk in r.stdout.split("@@")[1:]:
         name, _, body = chunk.partition("\n")
-        layouts[name.strip()] = "\n".join(" ".join(line.split()) for line in body.splitlines() if line.strip())
+        name = name.strip()
+        if name in layouts:
+            raise SystemExit(f"{tag}: duplicate layout for {name}")
+        layouts[name] = "\n".join(" ".join(line.split()) for line in body.splitlines() if line.strip())
     # every struct must have come back with its size: a partial gdb run would make missing layouts look like
     # parameterless commands
     partial = [t for t in types if "total size (bytes)" not in layouts.get(t, "")]
