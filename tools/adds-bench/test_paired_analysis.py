@@ -20,10 +20,13 @@ class PairedRunTests(unittest.TestCase):
         self.stock_gpu = ["00000000:01:00.0", "GPU-01234567-abcd-0000-cdef-0123456789ab",
                           "GPU", "580.178.04", "0", "100", "100", "42"]
         self.observed = {}
+        self.missing = set()
         self.entries=[{"case":"stream-1-idle","pair":i,"mode":"stream","waiters":1,"pattern":"idle","rounds":10,
                   "order":["stock","nvdriver"] if i%2==0 else ["nvdriver","stock"]} for i in range(8)]
         def fixture(p):
             i=int(p.parent.name);arm=p.name
+            if (i, arm) in self.missing:
+                raise FileNotFoundError(p / "metadata.json")
             b={"pci_bdf":"0000:01:00.0","pci_driver":"nvidia" if arm=="stock" else "nvidia_rs"}
             m={"status":"validated","returncode":0,"binding_before":b,"binding_after":b,"pair_id":i,"arm":arm,
                "mode":"stream","waiters":1,"pattern":"idle","rounds":10,"matched_config":{"clocks":"fixed","stock_version":"580.178.04"},
@@ -32,7 +35,7 @@ class PairedRunTests(unittest.TestCase):
                    (i, arm), self.stock_gpu if arm == "stock" else None
                ),
                "label":arm,"utc_epoch":i*10+self.entries[i]["order"].index(arm)}
-            v=20 if arm=="stock" else 10
+            v=20 + 10*i if arm=="stock" else 10
             s={"completion_interval_ns":dict.fromkeys(("p50","p95","p99"),v),
                "median_host_batch_ns":v,"median_process_cpu_ns":v}
             return m,s
@@ -46,11 +49,42 @@ class PairedRunTests(unittest.TestCase):
     def test_pairs(self):
         # A dedicated nvdriver run can lack NVML telemetry entirely.
         result = self.compare_runs()
-        self.assertEqual(result["metrics"]["completion_p50"]["median_ratio"], 2)
+        self.assertEqual(result["metrics"]["completion_p50"]["median_ratio"], 5.5)
         with self.assertRaises(ValueError):
             self.compare_runs(self.entries[:-1])
         with self.assertRaises(ValueError):
             self.compare_runs(self.entries + self.entries[:1])
+
+    def test_missing_either_arm_rejects_analysis_even_with_eight_complete_pairs(self):
+        self.entries.extend(
+            dict(self.entries[i], pair=8 + i) for i in range(2)
+        )
+        for arm in ("stock", "nvdriver"):
+            with self.subTest(arm=arm):
+                self.missing = {(9, arm)}
+                with self.assertRaisesRegex(FileNotFoundError, f"9/{arm}/metadata.json"):
+                    self.compare_runs()
+
+    def test_ratios_use_arm_labels_regardless_of_run_or_entry_order(self):
+        forward = self.compare_runs()
+        backward = self.compare_runs(list(reversed(self.entries)))
+        self.assertEqual(backward["ratios"], list(reversed(forward["ratios"])))
+        self.assertEqual(backward["metrics"], forward["metrics"])
+        self.assertEqual(forward["pairs"], 8)
+        for pair in forward["ratios"]:
+            self.assertEqual(set(pair["ratios"].values()), {pair["pair"] + 2})
+        for metric in forward["metrics"].values():
+            self.assertEqual(metric["median_ratio"], 5.5)
+            self.assertEqual(metric["interval_95"], [2, 9])
+
+    def test_run_order_must_match_recorded_timestamps(self):
+        # Reverse two plans to preserve balance while contradicting the recorded order.
+        entries = [
+            dict(entry, order=list(reversed(entry["order"]))) if i < 2 else entry
+            for i, entry in enumerate(self.entries)
+        ]
+        with self.assertRaisesRegex(ValueError, "pair order mismatch"):
+            self.compare_runs(entries)
 
     def test_observed_gpu_matches_across_arms_and_pairs(self):
         candidate = self.stock_gpu.copy()
