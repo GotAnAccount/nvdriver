@@ -182,7 +182,7 @@ def check_rust(n5, n6, l6, profile: str) -> int:
             continue  # no params struct (collect has every struct the headers declare)
         body = l6[params_of(name)]
         size6 = re.search(r"total size \(bytes\):\s*(\d+)", body)
-        st6 = re.search(r"/\* *(\d+) *\| *4 \*/ NV_STATUS rmStatus", body)
+        st6 = re.search(r"/\* *(\d+) *\| *4 \*/ NV_STATUS rmStatus\s*;", body)
         if not size6 or not st6:
             errors.append(f"{nm} {cmd:#x}: {params_of(name)} has no size or rmStatus in its 615 layout")
             continue
