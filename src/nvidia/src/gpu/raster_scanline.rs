@@ -54,6 +54,7 @@ pub fn read_current_scanline(
         | ArchFamily::Ampere
         | ArchFamily::Ada
         | ArchFamily::Blackwell2 => (0x0061_6314, 0x0061_6330, false),
+        // Not traced (stock divergence SD-3812b).
         _ => return Err(status::NOT_SUPPORTED),
     };
     if head >= num_heads {
@@ -66,6 +67,7 @@ pub fn read_current_scanline(
     // Stock reads this first for a flag the scanline does not use.
     let flags = io.read32(base + status_reg)?;
     let raw = io.read32(base + line_reg)?;
+    // Stock has no such check (stock divergence SD-3812b).
     if is_pri_fault_word(flags) || is_pri_fault_word(raw) {
         return Err(GPU_IS_LOST);
     }
