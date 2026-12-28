@@ -4629,6 +4629,38 @@ impl Ga10xGpu {
             hi | u64::from(hubs & 0xff) << 48 | u64::from(gen4) << 63,
         );
     }
+    /// GB202, GB203, GB205, GB206 and GB207 on the R580 GSP-RM: the PCE-LCE map NVIDIA's kernel side sends at load
+    /// ([`fw::gb202_pce_lce_map`]), so GSP-RM exposes the copy engines stock exposes and not its boot map. A failure
+    /// keeps the boot map; the class DB sync after it gives the stubbed mask either way.
+    /// Stock divergence SD-3848: stock's requests whose replies this map does not use are not sent.
+    #[inline(never)]
+    fn ce_pce_lce_update_gb202(&mut self) {
+        let (c, s) = (self.mem.info.client, self.mem.info.subdevice);
+        let Ok(mut pb) = crate::ga10x_mem::params(fw::CE_PCE_CONFIG_BYTES + fw::CE_PCE_LCE_V2_BYTES) else {
+            return;
+        };
+        let b = pb.get();
+        let (cfg, upd) = b.split_at_mut(fw::CE_PCE_CONFIG_BYTES);
+        let _ = fw::wr32(cfg, 0, fw::CE_LCE_TYPE_SCRUB);
+        let r = match self.rm_control_with_copyback(c, s, fw::CE_GET_PCE_CONFIG_FOR_LCE_TYPE, cfg) {
+            Ok((0, true)) => match fw::gb202_pce_lce_map(cfg, upd) {
+                Ok(_) => self.rm_control(c, s, fw::CE_UPDATE_PCE_LCE_V2, upd),
+                Err(_) => Err(EINVAL),
+            },
+            Ok((0, false)) => Err(EINVAL),
+            Ok((status, _)) => Ok(status),
+            Err(e) => Err(e),
+        };
+        let w = |o: &[u8], off: usize| u64::from(fw::rd32(o, off).unwrap_or(0));
+        ga10x_gsp::note(
+            self.pci,
+            b"CE PCE-LCE map sent (status|error, numLces|numPces, LCE|PCE masks, exposeCeMask|GRCE0)\0",
+            u64::from(r.unwrap_or(u32::MAX)) | (r.err().unwrap_or(0) as u32 as u64) << 32,
+            w(cfg, 8) | w(cfg, 0xc) << 32,
+            w(cfg, 0x10) | w(cfg, 0x14) << 32,
+            w(upd, 0x80) | w(upd, 0x90) << 32,
+        );
+    }
     /// Whether GSP-RM has left any request unanswered (or there is no transport): an opt-in NVLink request is then
     /// not sent ([`Self::nvlink_boot_budget_spent`], [`Self::nvlink_status`]).
     fn nvlink_query_budget_spent(&self) -> bool {
@@ -5238,6 +5270,9 @@ impl Ga10xGpu {
         }
         if ga100 {
             self.ce_pce_lce_update();
+        } else if !self.gmc() && self.boot_id().has_gb202_ce_map() {
+            // the control layouts are verified for the 580 GSP-RM only
+            self.ce_pce_lce_update_gb202();
         }
         if self.mem.ce_class_db {
             self.ce_class_db();
