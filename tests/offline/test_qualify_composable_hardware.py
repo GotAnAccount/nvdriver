@@ -60,6 +60,18 @@ class MatrixTests(unittest.TestCase):
     def check(self, rows):
         return qualify({"schema": 1, "candidate_commit": COMMIT, "architectures": rows}, self.root)
 
+    def test_deeply_nested_pinned_report_becomes_row_blocker(self):
+        a, b = self.row(0x17), self.row(0x19)
+        depth = sys.getrecursionlimit() + 1
+        raw = b'{"nested":' + b"[" * depth + b"0" + b"]" * depth + b"}"
+        path = self.root / "nested.json"
+        path.write_bytes(raw)
+        b["first_open"] = {"path": path.name, "sha256": hashlib.sha256(raw).hexdigest()}
+        result = self.check([a, b])
+        self.assertEqual(result["rows"][0]["blockers"], [])
+        self.assertEqual(result["rows"][1]["blockers"], ["evidence JSON is too deeply nested"])
+        self.assertFalse(result["passes_declared_checks"])
+
     def test_ambiguous_pinned_report_refused(self):
         a, b = self.row(0x17), self.row(0x19)
         for suffix in (b',"passed":true}', b',"extra":{"x":1,"x":2}}',
