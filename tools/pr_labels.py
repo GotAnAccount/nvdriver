@@ -68,11 +68,14 @@ def area_labels(path: str) -> set[str]:
 
 
 def classify(files: list[dict]) -> tuple[str, set[str], int]:
-    """files: dicts with filename, additions, deletions -> (size, areas, lines)."""
+    """Classify changed files, including both subsystem paths of a rename."""
     lines = 0
     areas: set[str] = set()
     for f in files:
         name = f["filename"]
+        previous = f.get("previous_filename") if f.get("status") == "renamed" else None
+        if previous and not is_ignored(previous):
+            areas |= area_labels(previous)
         if is_ignored(name):
             continue
         lines += int(f.get("additions", 0)) + int(f.get("deletions", 0))
@@ -109,7 +112,7 @@ def fetch_files(repo: str, pr: int) -> list[dict]:
     error, so a list shorter than `changed_files` is refused, not trusted."""
     files = _gh_lines(
         ["api", "--paginate", f"repos/{repo}/pulls/{pr}/files",
-         "--jq", ".[] | {filename, additions, deletions}"]
+         "--jq", ".[] | {filename, previous_filename, status, additions, deletions}"]
     )
     total = int(_gh(["api", f"repos/{repo}/pulls/{pr}", "--jq", ".changed_files"]))
     check_complete(files, total)
