@@ -179,7 +179,9 @@ def check_rust(n5, n6, l6, profile: str) -> int:
             errors.append(f"{nm} {cmd:#x}: not a 615 command")
             continue
         if params_of(name) not in l6:
-            continue  # no params struct (collect has every struct the headers declare)
+            if size or st:
+                errors.append(f"{nm} {cmd:#x}: missing 615 layout for {params_of(name)}")
+            continue
         body = l6[params_of(name)]
         size6 = re.search(r"total size \(bytes\):\s*(\d+)", body)
         st6 = re.search(r"/\* *(\d+) *\| *4 \*/ NV_STATUS rmStatus", body)
