@@ -26,8 +26,9 @@ Use `--libcuda /absolute/path/to/libcuda.so.1` to select a specific library.
    ```
 
 3. With both raw schema-1 captures available, compare them from the repository
-   root. This step only needs Python 3.10 or newer and the capture files; it
-   does not need Linux, an NVIDIA GPU, or CUDA.
+   root on a Unix-like system with Python 3.10 or newer (including the standard
+   library's `fcntl` module). The comparison also works on macOS and does not
+   require an NVIDIA GPU or CUDA.
 
    ```sh
    python3 tools/driver_bench.py compare stock.json nvdriver.json
