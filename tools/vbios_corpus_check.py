@@ -847,7 +847,10 @@ def main(argv=None):
                     ap.error(f"{source}:{lineno}:{exc.colno}: invalid JSON: {exc.msg}")
                 if not isinstance(r, dict):
                     ap.error(f"{source}:{lineno}: expected a JSON object")
-                parser[r.pop("key")] = r
+                key = r.pop("key")
+                if key in parser:
+                    ap.error(f"{source}:{lineno}: duplicate parser result for {key!r}")
+                parser[key] = r
     del staged
     # ---- compare
     summary = {c: {} for c in checks}

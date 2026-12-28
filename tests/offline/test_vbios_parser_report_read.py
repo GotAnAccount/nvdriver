@@ -3,6 +3,7 @@
 import contextlib
 import hashlib
 import io
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -12,6 +13,29 @@ from tools import vbios_corpus_check as corpus
 
 
 class ParserReportReadTests(unittest.TestCase):
+    def test_conflicting_replay_rows_are_rejected_in_either_order(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, replay, report = (root / name for name in ("source.bin", "replay.jsonl", "report.json"))
+            payload = b"synthetic"
+            source.write_bytes(payload)
+            key = hashlib.sha256(payload).hexdigest() + ".image"
+            args = [str(source), "--checks", "ccb", "--parser-jsonl", str(replay), "--json", str(report)]
+            report.write_bytes(b"existing report\n")
+            for statuses in ((False, True), (True, False)):
+                with self.subTest(statuses=statuses):
+                    replay.write_text("".join(
+                        json.dumps({"key": key, "dcb": {"ok": status, "ccb": []}}) + "\n"
+                        for status in statuses
+                    ))
+                    stderr = io.StringIO()
+                    with patch.object(corpus, "nvidia_image", return_value=(0, 0x174d)), \
+                            contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as exit_status:
+                        corpus.main(args)
+                    self.assertEqual(exit_status.exception.code, 2)
+                    self.assertIn(f"{replay}:2: duplicate parser result for {key!r}", stderr.getvalue())
+                    self.assertEqual(report.read_bytes(), b"existing report\n")
+
     def test_bad_second_replay_line_preserves_existing_report(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
