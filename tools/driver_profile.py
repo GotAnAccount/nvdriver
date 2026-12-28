@@ -19,9 +19,9 @@ own `--extract-only`, which runs the installer's own shell code: give it only a 
 NVIDIA publishes as `--run-sha256`, required, so a different file is refused before it runs), its
 `kernel-open/nvidia/nv-kernel.o_binary`, or tables already decoded. It writes
 `analysis/driver-profiles/<release>/` (every extracted fact, as JSON), the oracle vectors
-`src/nvidia/src/profile/v<release>/vectors/`, renders the Rust (`generate`) and writes the report
+`src/nvidia/src/profile/v<release_with_underscores>/vectors/`, renders the Rust (`generate`) and writes the report
 (`reports/driver-profiles/<release>.md`). `generate` renders every profile from `analysis/driver-profiles/*` without
-any source tree (`--check`: fail when a rendered file is stale; a step of its own, not part of `make check`).
+any source tree (`--check`: fail when a rendered file is stale; also run by `make check`).
 `registry` prints the releases the registry (`src/nvidia/src/profile.rs`) compiles in, oldest first, and fails unless
 its generated block is exactly what `generate` writes for them (the desktop scripts' supported releases,
 tools/desktop_release.sh). In a checkout without the Rust profile module (`src/nvidia/src/profile.rs`) `add`
