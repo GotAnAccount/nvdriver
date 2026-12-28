@@ -1715,7 +1715,7 @@ def run_semantic_diff(old_path: pathlib.Path, new_path: pathlib.Path) -> int:
     for path in (old_path, new_path):
         try:
             reports.append(json.loads(path.read_text()))
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, RecursionError) as error:
             print(f"ERROR: cannot read ledger {path}: {error}", file=sys.stderr)
             return 2
     old, new = reports
