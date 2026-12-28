@@ -206,14 +206,18 @@ def inventory(args):
 
     Each record keeps the bytes that were hashed under "_bytes"; everything later uses them."""
     paths = []                                  # (path, named): named files may be links, found ones not
+    skipped = Counter()
     for a in args:
         if os.path.isdir(a):
             for top, dirs, files in os.walk(a):
                 dirs.sort()
+                for d in dirs:
+                    if os.path.islink(os.path.join(top, d)):
+                        skipped["symbolic link in a directory (not followed)"] += 1
                 paths += [(os.path.join(top, f), False) for f in sorted(files)]
         else:
             paths.append((a, True))
-    images, skipped = {}, Counter()
+    images = {}
     for p, named in paths:
         if not named and os.path.islink(p):
             skipped["symbolic link in a directory (not followed)"] += 1
