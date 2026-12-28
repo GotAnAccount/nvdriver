@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only original580 timeout-provider provenance; no GPU execution."""
 from pathlib import Path
+import argparse
 import hashlib
 import json
 import os
@@ -82,4 +83,5 @@ def main():
 
 
 if __name__ == '__main__':
+    argparse.ArgumentParser(description=__doc__).parse_args()
     main()
