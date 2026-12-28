@@ -318,7 +318,12 @@ fi
 # so the wait never covers the current-boot driver state.
 POLICY_LOCK=${NVDRIVER_POLICY_LOCK:-/run/lock/nvdriver-policy.lock}
 POLICY_LOCK_HELD=0
+staged_core=
 release_policy_lock() {
+  if [ -n "$staged_core" ]; then
+    sudo rm -f -- "$staged_core" || true
+    staged_core=
+  fi
   if [ "$POLICY_LOCK_HELD" = "1" ]; then
     POLICY_LOCK_HELD=0
     sudo rm -rf -- "$POLICY_LOCK" 2>/dev/null || true
@@ -358,6 +363,18 @@ if [ "$CONFIGURE_UDEV" = "1" ]; then
   nvdriver_lock_udev /etc/udev/rules.d
 fi
 nvdriver_guard_live_persistence "$UNLOAD_STOCK" /sys/module
+
+# Validate the actual copy before teardown. Keep it on the target filesystem
+# for atomic publication, without a .ko suffix that depmod could discover.
+trap release_policy_lock EXIT
+sudo install -d -m 0755 "$INSTALL_DIR"
+staged_core=$(sudo mktemp "$INSTALL_DIR/.nvidia_rs.XXXXXXXX")
+sudo install -m 0644 "${KO_FILES[0]}" "$staged_core"
+staged_id=$(nv_rs_module_file_build_id "$staged_core") &&
+  [ "$built_id" = "$staged_id" ] || {
+    echo "ABORT: staged nvidia_rs.ko does not match the post-build ID; refusing to unload" >&2
+    exit 1
+  }
 
 # In coexistence mode, require permission-only rules before teardown. The
 # later legacy configuration block must not repeat this adoption step.
@@ -566,15 +583,11 @@ check_userspace_version_mismatch() {
   fi
 }
 check_userspace_version_mismatch
-sudo install -d -m 0755 "$INSTALL_DIR"
-for ko in "${KO_FILES[@]}"; do
+sudo mv -fT -- "$staged_core" "$INSTALL_DIR/nvidia_rs.ko"
+staged_core=
+for ko in "${KO_FILES[@]:1}"; do
   sudo install -m 0644 "$ko" "$INSTALL_DIR/"
 done
-installed_id=$(nv_rs_module_file_build_id "$INSTALL_DIR/nvidia_rs.ko") &&
-  [ "$built_id" = "$installed_id" ] || {
-    echo "ABORT: installed nvidia_rs.ko does not match the post-build ID; refusing to load it" >&2
-    exit 1
-  }
 sudo depmod -a "$KREL"
 
 # Module options are the same in both modes; only the file that carries them differs.

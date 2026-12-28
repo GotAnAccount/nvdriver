@@ -25,13 +25,13 @@ readelf() {
 sudo() {
     case "$1:${!#}" in
         install:/lib/firmware/*) "$@" ;;
-        install:*/updates/nvdriver/)
-            if [ "$4" = kernel-open/nvidia_rs.ko ]; then
-                if [ "${REPLACE_BEFORE_COPY:-0}" = 1 ]; then
-                    printf '0304\n' > "$4"
-                fi
-                cp "$4" /work/installed-core
-            fi ;;
+        mktemp:*/updates/nvdriver/.nvidia_rs.*) mktemp /work/.nvidia_rs.XXXXXXXX ;;
+        install:/work/.nvidia_rs.*)
+            if [ "${REPLACE_BEFORE_COPY:-0}" = 1 ]; then
+                printf '0304\n' > "$4"
+            fi
+            "$@" ;;
+        mv:*/updates/nvdriver/nvidia_rs.ko) mv "$4" /work/installed-core ;;
         modprobe:*)
             if [ "$2" = nvidia_rs ]; then
                 shift 2
@@ -99,6 +99,7 @@ class InstallPreGspFirmware(unittest.TestCase):
                 b"\x04\x00\x00\x00\x02\x00\x00\x00\x03\x00\x00\x00GNU\x00\x01\x02"
             )
             (work / "kernel-open").mkdir()
+            (work / "installed-core").write_text("abcd\n")
             (work / "kernel-open/nvidia_rs.ko").write_text("0102\n")
             (work / "firmware").mkdir()
             obj = work / "src" / RM_OBJECT
@@ -146,7 +147,10 @@ for name in {PACKS!r} if family == "all" else (f"{{family}}.fw",):
             ], capture_output=True, text=True, timeout=15)
             if replace_before_copy:
                 self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
-                self.assertIn("installed nvidia_rs.ko does not match the post-build ID", proc.stderr)
+                self.assertNotIn("== unload ==", proc.stdout)
+                self.assertEqual((work / "installed-core").read_text(), "abcd\n")
+                self.assertFalse(list(work.glob(".nvidia_rs.*")))
+                self.assertIn("staged nvidia_rs.ko does not match the post-build ID", proc.stderr)
                 self.assertFalse((work / "modprobe-args").exists())
                 return
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
