@@ -343,12 +343,12 @@ class DriverBenchTest(unittest.TestCase):
                 unit, direction = units[name.rsplit("_", 1)[1]]
                 expected[case].append({"name": name, "unit": unit, "direction": direction})
         self.assertEqual({row["name"]: row["metrics"] for row in bench.test_catalogue()}, expected)
-        lines = iter(bench.test_list(include_metrics=True).splitlines())
-        for case, description in bench.TEST_HELP.items():
-            self.assertEqual(next(lines).split(maxsplit=1), [case, description])
-            for metric in expected[case]:
-                self.assertEqual(next(lines), f"    {metric['name']} ({metric['unit']}, {metric['direction']})")
-        self.assertIsNone(next(lines, None))
+        lines = [line.partition(" | Metrics: ") for line in bench.test_list(include_metrics=True).splitlines()]
+        self.assertEqual([heading for heading, _, _ in lines], bench.test_list().splitlines())
+        for heading, _, metrics in lines:
+            case = heading.split()[0]
+            self.assertEqual(metrics, ", ".join(
+                f"{metric['name']} ({metric['unit']}, {metric['direction']})" for metric in expected[case]))
 
     def test_noninteractive_capture_never_prompts(self):
         result = capture("nvidia", {"init_us": samples([100] * 5)})

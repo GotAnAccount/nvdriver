@@ -134,10 +134,12 @@ AGENT_HELP = ("Running this as an AI agent? Read `driver_bench.py --list --json`
 def test_list(include_metrics=False):
     lines = []
     for name, description in TEST_HELP.items():
-        lines.append(f"  {name:<18} {description}")
+        line = f"  {name:<18} {description}"
         if include_metrics:
-            for metric in catalogue_metrics(name):
-                lines.append(f"    {metric['name']} ({metric['unit']}, {metric['direction']})")
+            metrics = ", ".join(f"{metric['name']} ({metric['unit']}, {metric['direction']})"
+                                for metric in catalogue_metrics(name))
+            line += f" | Metrics: {metrics}"
+        lines.append(line)
     return "\n".join(lines)
 
 
