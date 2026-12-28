@@ -101,6 +101,8 @@ class CcHelperTests(unittest.TestCase):
             gcc.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             gcc.chmod(gcc.stat().st_mode | stat.S_IXUSR)
             self.assertEqual(available_cc_cmds({"PATH": td, "CC": "other-cc"}), [["gcc"], ["clang"]])
+            with mock.patch.dict(os.environ, {"PATH": td, "CC": "other-cc"}, clear=True):
+                self.assertEqual(available_cc_cmds(), [["gcc"], ["clang"]])
             with mock.patch.dict(os.environ, {"PATH": "", "CC": "env my-cc"}, clear=True):
                 self.assertEqual(available_cc_cmds(), [["env", "my-cc"]])
 
