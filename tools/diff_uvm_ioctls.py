@@ -126,9 +126,9 @@ def collect(root: Path, tmp: Path, tag: str):
         if name in layouts:
             raise SystemExit(f"{tag}: duplicate layout for {name}")
         layouts[name] = "\n".join(" ".join(line.split()) for line in body.splitlines() if line.strip())
-    # every struct must have come back with its size: a partial gdb run would make missing layouts look like
-    # parameterless commands
-    partial = [t for t in types if "total size (bytes)" not in layouts.get(t, "")]
+    # GDB prints the size before the closing brace, which can still be missing in a truncated block.
+    footer = re.compile(r"/\*\s*total size \(bytes\):\s*\d+\s*\*/\n}\Z")
+    partial = [t for t in types if not footer.search(layouts.get(t, ""))]
     if r.returncode != 0 or partial:
         sys.stderr.write(r.stderr[-2000:])
         raise SystemExit(f"gdb layouts incomplete for {tag} (rc {r.returncode}): {partial[:5]}")
