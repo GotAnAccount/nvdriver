@@ -89,8 +89,13 @@ def render():
         f"pub static CLASSES: [Class; {len(data['children'])}] = [",
     ]
     used = set()
+    class_ids = set()
     for child in data["children"]:
-        name = child["name"] or f"class_{child['class_id']:06x}"
+        class_id = child["class_id"]
+        if class_id in class_ids:
+            raise SystemExit(f"duplicate child class ID {class_id:#x}")
+        class_ids.add(class_id)
+        name = child["name"] or f"class_{class_id:06x}"
         slots = []
         for slot in SLOTS:
             entry = child.get("stage_slots", {}).get(slot)
@@ -111,7 +116,7 @@ def render():
             "    Class {",
             f"        gpu_offset: {child['gpu_offset']:#x},",
             f"        fields: {child['slots']},",
-            f"        class_id: {child['class_id']:#08x},",
+            f"        class_id: {class_id:#08x},",
             f"        name: \"{name}\",",
             f"        early: {'true' if child['early'] else 'false'},",
             f"        gv100_instances: {child['gv100_instances'] or 0},",
@@ -128,11 +133,19 @@ def render():
         "/// (1 init, 2 load, 4 unload, 8 destroy).",
         f"pub static ORDER: [Order; {len(data['order_list'])}] = [",
     ]
+    order_flags = {}
     for entry in data["order_list"]:
+        class_id = int(entry["class_id"], 16)
+        flags = entry["flags"]
+        previous = order_flags.get(class_id, 0)
+        overlap = previous & flags
+        if overlap:
+            raise SystemExit(f"overlapping order flags {overlap:#x} for class {class_id:#x}")
+        order_flags[class_id] = previous | flags
         lines += [
             "    Order {",
-            f"        class_id: {int(entry['class_id'], 16):#08x},",
-            f"        flags: {entry['flags']},",
+            f"        class_id: {class_id:#08x},",
+            f"        flags: {flags},",
             "    },",
         ]
     lines += ["];", ""]
