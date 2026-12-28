@@ -1484,7 +1484,8 @@ def metric_comparison(a, b, min_effect, context=None):
                        for row in entry["trials"] if "value" in row}
                       for entry in (left, right)]
         if (context["hardware_mismatch"] or name.startswith(differing_llm)
-                or footprints[0] != footprints[1] or len(footprints[0]) != 1):
+                or footprints[0] != footprints[1] or len(footprints[0]) != 1
+                or (name.endswith("_gbps") and any(size is None for size, _ in footprints[0]))):
             rows[name] = (None, "different workloads")
             continue
         aa, bb = left["stats"], right["stats"]

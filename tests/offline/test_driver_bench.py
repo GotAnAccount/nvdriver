@@ -140,6 +140,13 @@ class DriverBenchTest(unittest.TestCase):
                        for module, page in (("nvidia", 4096), ("nvidia_rs", 65536)))
         self.assertIn("| — | different workloads |", bench.compare(left, right))
 
+    def test_compare_does_not_rank_bandwidth_without_transfer_sizes(self):
+        left = capture("nvidia", {"d2d_gbps": samples([10] * 5), "init_us": samples([10] * 5)})
+        right = capture("nvidia_rs", {"d2d_gbps": samples([20] * 5), "init_us": samples([5] * 5)})
+        rows = bench.metric_comparison(left, right, 5)
+        self.assertEqual(rows["d2d_gbps"], (None, "different workloads"))
+        self.assertEqual(rows["init_us"], (0.5, "better"))
+
     def test_second_context_failure_is_reported(self):
         class FakeCuda:
             def __init__(self, *args):
