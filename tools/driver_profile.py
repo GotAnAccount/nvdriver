@@ -1490,6 +1490,7 @@ def class_db_delta_items(version: str, base: str, new: dict, old: dict) -> list:
 
 
 def report_items(version: str, base: str) -> list:
+    check_base(version, base)
     items = []
     new_f, old_f = load(version, "facts.json"), load(base, "facts.json")
     # 1. data carried by the profile
