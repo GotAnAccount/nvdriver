@@ -1724,14 +1724,23 @@ def sharing_header(runs):
     return "\n".join(lines) + "\n"
 
 
+def llm_excluded_by_settings(settings):
+    args = argparse.Namespace(**({"skip": [], "llm": True} | settings))
+    # Older captures may omit --only, which can select LLM without --llm.
+    if "only" not in settings:
+        args.llm = True
+    return selection_reason(args, "llm_cuda") is not None
+
+
 def field_report_tables(original, runs, min_effect, context, comparison):
     llm_names = {name for case in GROUPS["LLM"] for name in metric_names(case)}
     opted_out = [
-        not run.get("llm") and all(
+        llm_excluded_by_settings(shared["settings"])
+        and not run.get("llm") and all(
             trial.get("error", {}).get("code") == "user_skipped"
             for name in llm_names & run["metrics"].keys() for trial in run["metrics"][name]["trials"]
         )
-        for run in original
+        for run, shared in zip(original, runs, strict=True)
     ]
     if all(opted_out):
         without_llm = [{**run, "metrics": {name: row for name, row in run["metrics"].items()

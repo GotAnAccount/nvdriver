@@ -368,6 +368,8 @@ python3 tools/driver_bench.py report nvdriver.json --field-report --out-dir shar
 The field report links to the result from `docs/` by default. Use
 `--field-report --result-link ./<slug>.json` when the field report sits next
 to the JSON file.
+Missing LLM results from older captures do not establish that LLM was opted
+out. The report uses saved test selection to identify an opt-out.
 
 The tool never uploads results. Use the Benchmark field of the existing
 GPU bring-up issue form, or include the result in a field report PR.
