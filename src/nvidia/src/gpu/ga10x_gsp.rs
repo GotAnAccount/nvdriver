@@ -3186,6 +3186,29 @@ pub fn gb202_pce_lce_map(cfg: &[u8], out: &mut [u8]) -> Result<u32> {
     Ok(expose)
 }
 
+/// Asks GSP-RM for the scrub LCE config, builds [`gb202_pce_lce_map`] from it and sends that. `control` is
+/// `GSP_RM_CONTROL` on the internal subdevice: (status, reply copied back) or an errno. `cfg` and `upd` are zeroed
+/// buffers. Returns whether the update was attempted, with its outcome, or else the outcome that stopped it: the
+/// query's, or -EINVAL for a reply that was not copied back or gives no map (`upd` then stays zero).
+pub fn gb202_send_pce_lce_map(
+    cfg: &mut [u8],
+    upd: &mut [u8],
+    mut control: impl FnMut(u32, &mut [u8]) -> core::result::Result<(u32, bool), i32>,
+) -> (bool, core::result::Result<u32, i32>) {
+    const EINVAL: i32 = -22;
+    if wr32(cfg, 0, CE_LCE_TYPE_SCRUB).is_err() {
+        return (false, Err(EINVAL));
+    }
+    match control(CE_GET_PCE_CONFIG_FOR_LCE_TYPE, cfg) {
+        Ok((0, true)) if gb202_pce_lce_map(cfg, upd).is_ok() => {
+            (true, control(CE_UPDATE_PCE_LCE_V2, upd).map(|(st, _)| st))
+        }
+        Ok((0, _)) => (false, Err(EINVAL)),
+        Ok((status, _)) => (false, Ok(status)),
+        Err(e) => (false, Err(e)),
+    }
+}
+
 /// The PCE-LCE map NVIDIA's kernel side sends a single PCIe GA100 with no NVLink peer at load (OGKM 580.178.04
 /// `kceTopLevelPceLceMappingsUpdate_IMPL`, kernel_ce.c:708; `kceGetMappings_GA100` and the functions it calls,
 /// kernel_ce_ga100.c): FBHUB PCEs to the sysmem LCEs 2 and 3 in turn; the default async LCE 4 on the two lowest
@@ -9650,22 +9673,78 @@ mod tests {
     }
 
     #[test]
+    fn gb202_reports_an_attempted_update_only_when_it_was_sent() {
+        // (query answer, numPces, update answer) -> (attempted, outcome)
+        for (query, pces, update, want) in [
+            (Ok((0, true)), 2, Ok((0, true)), (true, Ok(0))),
+            (Ok((0, true)), 2, Ok((0, false)), (true, Ok(0))),
+            (Ok((0, true)), 2, Ok((0x56, true)), (true, Ok(0x56))),
+            (Ok((0, true)), 2, Err(-110), (true, Err(-110))),
+            (Ok((0, true)), 3, Ok((0, true)), (false, Err(-22))), // six PCEs of four: no map
+            (Ok((0, false)), 2, Ok((0, true)), (false, Err(-22))),
+            (Ok((0x56, true)), 2, Ok((0, true)), (false, Ok(0x56))),
+            (Err(-110), 2, Ok((0, true)), (false, Err(-110))),
+        ] {
+            let mut cfg = [0u8; CE_PCE_CONFIG_BYTES];
+            let mut upd = [0u8; CE_PCE_LCE_V2_BYTES];
+            let mut cmds = std::vec::Vec::new();
+            let got = gb202_send_pce_lce_map(&mut cfg, &mut upd, |cmd, p| {
+                cmds.push(cmd);
+                if cmd == CE_UPDATE_PCE_LCE_V2 {
+                    assert_eq!(rd32(p, 0x90), Ok(0x30));
+                    return update;
+                }
+                assert_eq!((p.len(), rd32(p, 0)), (0x1c, Ok(CE_LCE_TYPE_SCRUB)));
+                for (off, v) in [(8, pces), (0xc, 2), (0x10, 0xf), (0x14, 0x30)] {
+                    wr32(p, off, v).unwrap();
+                }
+                query
+            });
+            assert_eq!(got, want);
+            let sent = [CE_GET_PCE_CONFIG_FOR_LCE_TYPE, CE_UPDATE_PCE_LCE_V2];
+            assert_eq!(cmds, sent[..1 + usize::from(want.0)]);
+            assert_eq!(upd == [0; CE_PCE_LCE_V2_BYTES], !want.0);
+        }
+    }
+
+    #[test]
     fn gb202_pce_lce_update_goes_before_the_class_db_sync() {
         let glue = include_str!("../../kernel/ga10x.rs");
-        let call = glue.find("self.ce_pce_lce_update_gb202();").unwrap();
+        let call = glue
+            .find("ce_map_sent = self.ce_pce_lce_update_gb202();")
+            .unwrap();
         assert!(glue[..call].ends_with(
             r#"} else if !self.gmc() && self.boot_id().has_gb202_ce_map() {
             // the control layouts are verified for the 580 GSP-RM only
             "#
         ));
-        assert!(call < glue.find("self.ce_class_db();").unwrap());
+        assert!(
+            call < glue
+                .find("if !self.ce_class_db() && ce_map_sent {")
+                .unwrap()
+        );
         let (_, body) = glue
-            .split_once("fn ce_pce_lce_update_gb202(&mut self) {")
+            .split_once("fn ce_pce_lce_update_gb202(&mut self) -> bool {")
             .unwrap();
         let (body, _) = body.split_once("\n    }").unwrap();
-        // the map is built only from a reply GSP-RM copied back
-        assert!(body.contains("Ok((0, true)) => match fw::gb202_pce_lce_map(cfg, upd) {"));
-        assert!(body.contains("Ok((0, false)) => Err(EINVAL),"));
+        // an earlier unanswered request skips the step before its first request
+        let budget = body.find("if self.nvlink_query_budget_spent() {").unwrap();
+        assert!(budget < body.find("fw::gb202_send_pce_lce_map(").unwrap());
+        // only a refused or unsent update leaves the boot map for certain
+        assert!(body
+            .trim_end()
+            .ends_with("attempted && matches!(r, Ok(0) | Err(_))"));
+        // the boot note says whether the update was attempted
+        assert!(body.contains("let (attempted, r) = fw::gb202_send_pce_lce_map(cfg, upd, "));
+        let (yes, no) = body
+            .split_once("if attempted {")
+            .unwrap()
+            .1
+            .split_once("} else {")
+            .unwrap();
+        assert!(yes.contains("CE PCE-LCE update attempted ("));
+        assert!(no.trim_start().starts_with("NOT_SENT\n"));
+        assert!(body.contains(r#"NOT_SENT: &[u8] = b"CE PCE-LCE update not sent ("#));
         for (implementation, gb202) in [
             (2, true),
             (3, true),

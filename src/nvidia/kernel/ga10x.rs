@@ -4561,11 +4561,13 @@ impl Ga10xGpu {
     /// internal subdevice, as NVIDIA's kernel side does when it loads its copy engines (`kceStateLoad_GP100` ->
     /// `kceTopLevelPceLceMappingsUpdate_IMPL` -> `kceUpdateClassDB_KERNEL`, `kernel_ce.c:618`): the copy engines
     /// without a physical engine are not exposed. A refusal leaves every copy engine of `engineCaps` exposed.
+    /// Returns whether GSP-RM gave the mask.
     #[inline(never)]
-    fn ce_class_db(&mut self) {
+    fn ce_class_db(&mut self) -> bool {
         let mut p = [0u8; 4];
         let (c, s) = (self.mem.info.client, self.mem.info.subdevice);
-        let r = self.rm_control(c, s, 0x2080_2a06, &mut p);
+        let reply = self.rm_control_with_copyback(c, s, 0x2080_2a06, &mut p);
+        let r = reply.map(|(st, _)| st);
         if r == Ok(0) {
             self.mem.ce_stubbed = u32::from_le_bytes(p);
         }
@@ -4577,6 +4579,7 @@ impl Ga10xGpu {
             r.err().unwrap_or(0) as u64,
             u64::from(self.mem.info.engine_caps[0]),
         );
+        reply == Ok((0, true))
     }
     /// GA100: the PCE-LCE map NVIDIA's kernel side sends GSP-RM at load (`kceTopLevelPceLceMappingsUpdate_IMPL`,
     /// kernel_ce.c:708; [`fw::ga100_pce_lce_map`]), so GSP-RM exposes the copy engines stock exposes (LCE 0-4,
@@ -4630,39 +4633,48 @@ impl Ga10xGpu {
         );
     }
     /// GB202, GB203, GB205, GB206 and GB207 on the R580 GSP-RM: the PCE-LCE map NVIDIA's kernel side sends at load
-    /// ([`fw::gb202_pce_lce_map`]), so GSP-RM exposes the copy engines stock exposes and not its boot map. A failure
-    /// keeps the boot map; the class DB sync after it gives the stubbed mask either way.
+    /// ([`fw::gb202_pce_lce_map`]), so GSP-RM exposes the copy engines stock exposes and not its boot map. A refusal or
+    /// an unusable reply keeps the boot map. The step stops at its first transport error and is skipped once a
+    /// request went unanswered, so it is never itself the one that gives GSP-RM up (`rpc_timed_out`).
+    /// Returns whether GSP-RM may have taken the map: the class DB sync must then give its mask.
     /// Stock divergence SD-3859: stock's requests whose replies this map does not use are not sent.
     #[inline(never)]
-    fn ce_pce_lce_update_gb202(&mut self) {
+    fn ce_pce_lce_update_gb202(&mut self) -> bool {
+        // each pair is low 32 bits | high 32 bits; an error has status 0xffffffff
+        const NOT_SENT: &[u8] = b"CE PCE-LCE update not sent (query status|error, numPces|numLces, PCE|LCE masks)\0";
         let (c, s) = (self.mem.info.client, self.mem.info.subdevice);
+        let error = |e: i32| u64::from(u32::MAX) | u64::from(e as u32) << 32;
+        if self.nvlink_query_budget_spent() {
+            ga10x_gsp::note(self.pci, NOT_SENT, error(EBUSY), 0, 0, 0);
+            return false;
+        }
         let Ok(mut pb) = crate::ga10x_mem::params(fw::CE_PCE_CONFIG_BYTES + fw::CE_PCE_LCE_V2_BYTES) else {
-            return;
+            ga10x_gsp::note(self.pci, NOT_SENT, error(ENOMEM), 0, 0, 0);
+            return false;
         };
         let b = pb.get();
         let (cfg, upd) = b.split_at_mut(fw::CE_PCE_CONFIG_BYTES);
-        let _ = fw::wr32(cfg, 0, fw::CE_LCE_TYPE_SCRUB);
-        let r = match self.rm_control_with_copyback(c, s, fw::CE_GET_PCE_CONFIG_FOR_LCE_TYPE, cfg) {
-            Ok((0, true)) => match fw::gb202_pce_lce_map(cfg, upd) {
-                Ok(_) => self.rm_control(c, s, fw::CE_UPDATE_PCE_LCE_V2, upd),
-                Err(_) => Err(EINVAL),
-            },
-            Ok((0, false)) => Err(EINVAL),
-            Ok((status, _)) => Ok(status),
-            Err(e) => Err(e),
-        };
+        let (attempted, r) = fw::gb202_send_pce_lce_map(cfg, upd, |cmd, p| {
+            self.rm_control_with_copyback(c, s, cmd, p)
+        });
         let w = |o: &[u8], off: usize| u64::from(fw::rd32(o, off).unwrap_or(0));
         ga10x_gsp::note(
             self.pci,
-            b"CE PCE-LCE map sent (status|error, numLces|numPces, LCE|PCE masks, exposeCeMask|GRCE0)\0",
-            u64::from(r.unwrap_or(u32::MAX)) | (r.err().unwrap_or(0) as u32 as u64) << 32,
+            if attempted {
+                b"CE PCE-LCE update attempted (status|error, numPces|numLces, PCE|LCE masks, GRCE0|exposeCeMask)\0"
+            } else {
+                NOT_SENT
+            },
+            r.map_or_else(error, u64::from),
             w(cfg, 8) | w(cfg, 0xc) << 32,
             w(cfg, 0x10) | w(cfg, 0x14) << 32,
             w(upd, 0x80) | w(upd, 0x90) << 32,
         );
+        attempted && matches!(r, Ok(0) | Err(_))
     }
-    /// Whether GSP-RM has left any request unanswered (or there is no transport): an opt-in NVLink request is then
-    /// not sent ([`Self::nvlink_boot_budget_spent`], [`Self::nvlink_status`]).
+    /// Whether GSP-RM has left any request unanswered (or there is no transport): an opt-in NVLink request
+    /// ([`Self::nvlink_boot_budget_spent`], [`Self::nvlink_status`]) and [`Self::ce_pce_lce_update_gb202`] are then
+    /// not sent.
     fn nvlink_query_budget_spent(&self) -> bool {
         // SAFETY: `gsp` is checked non-null first and points to this GPU's transport, owned by `self`; this is a
         // plain read of one field.
@@ -5268,14 +5280,27 @@ impl Ga10xGpu {
         } else {
             self.init_telemetry();
         }
+        let mut ce_map_sent = false;
         if ga100 {
             self.ce_pce_lce_update();
         } else if !self.gmc() && self.boot_id().has_gb202_ce_map() {
             // the control layouts are verified for the 580 GSP-RM only
-            self.ce_pce_lce_update_gb202();
+            ce_map_sent = self.ce_pce_lce_update_gb202();
         }
         if self.mem.ce_class_db {
-            self.ce_class_db();
+            if !self.ce_class_db() && ce_map_sent {
+                // without the mask of the new map, copy engines with no PCE could be offered; stock's
+                // kceTopLevelPceLceMappingsUpdate_IMPL fails the load here too
+                ga10x_gsp::error(
+                    self.pci,
+                    b"CE PCE-LCE update attempted but no class DB mask: GPU not published\0",
+                    0,
+                    0,
+                    0,
+                    0,
+                );
+                return Err(EIO);
+            }
             // Only copy-engine flags affect copy-engine admission.
             self.mem.ce_stubbed = nv_rs_core::gpu::gsp_split_turing::stubbed_without_runlist_flags(
                 self.mem.ce_stubbed,
