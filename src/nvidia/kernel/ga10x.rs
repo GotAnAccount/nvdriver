@@ -4632,7 +4632,7 @@ impl Ga10xGpu {
     /// GB202, GB203, GB205, GB206 and GB207 on the R580 GSP-RM: the PCE-LCE map NVIDIA's kernel side sends at load
     /// ([`fw::gb202_pce_lce_map`]), so GSP-RM exposes the copy engines stock exposes and not its boot map. A failure
     /// keeps the boot map; the class DB sync after it gives the stubbed mask either way.
-    /// Stock divergence SD-3848: stock's requests whose replies this map does not use are not sent.
+    /// Stock divergence SD-3859: stock's requests whose replies this map does not use are not sent.
     #[inline(never)]
     fn ce_pce_lce_update_gb202(&mut self) {
         let (c, s) = (self.mem.info.client, self.mem.info.subdevice);

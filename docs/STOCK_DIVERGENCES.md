@@ -1945,7 +1945,7 @@ Existing entries keep their original numbers.
   `kernel-open/nvidia/rmapi_node.c` (`nv_rs_rmapi_os_get_pid`, `nv_rs_rmapi_os_put_pid`, `nv_rs_rmapi_os_pid_ns_nr`).
 - **Status:** open.
 
-### SD-3848: the GB202 copy-engine map is sent without the requests whose replies it does not use
+### SD-3859: the GB202 copy-engine map is sent without the requests whose replies it does not use
 
 - **Stock:** 580.178.04 `kceStateLoad_GP100` asks GSP-RM for the PCE config of the decompression LCEs (`0x20802a0f`,
   type 2) and calls `kceTopLevelPceLceMappingsUpdate_IMPL`, which syncs the class database (`0x20802a06`), asks for the
