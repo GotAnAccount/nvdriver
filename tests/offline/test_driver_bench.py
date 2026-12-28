@@ -839,6 +839,17 @@ class DriverBenchTest(unittest.TestCase):
             self.assertEqual(report["stop"], failure)
             self.assertIn(message, output.getvalue())
 
+    def test_compare_llm_workload_ignores_digest_hex_case(self):
+        name = "llm_cuda_tg128_tps"
+        baseline = capture("nvidia", {name: samples([100] * 5)})
+        candidate = capture("nvidia_rs", {name: samples([125] * 5)})
+        for report, model, binary in ((baseline, "ab", "cd"), (candidate, "AB", "CD")):
+            report["llm"] = {"cuda": {"model": {"sha256": model * 32},
+                                     "artifacts": {"llama-bench": {"sha256": binary * 32}}}}
+        self.assertIn("| 1.250× | better |", bench.compare(baseline, candidate))
+        candidate["llm"]["cuda"]["artifacts"]["llama-bench"]["sha256"] = "ef" * 32
+        self.assertIn("| — | different workloads |", bench.compare(baseline, candidate))
+
     def test_compare_llm_rates_and_output_digest(self):
         metric = "llm_cuda_pp512_tps"
         left = capture("nvidia", {metric: samples([200] * 5)})
