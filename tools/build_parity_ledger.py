@@ -1711,11 +1711,14 @@ def run_semantic_diff(old_path: pathlib.Path, new_path: pathlib.Path) -> int:
 
     Exit 2 when a file cannot be read or is not a ledger report.
     """
-    try:
-        old, new = (json.loads(path.read_text()) for path in (old_path, new_path))
-    except (OSError, ValueError) as error:
-        print(f"ERROR: cannot read ledger: {error}", file=sys.stderr)
-        return 2
+    reports = []
+    for path in (old_path, new_path):
+        try:
+            reports.append(json.loads(path.read_text()))
+        except (OSError, ValueError) as error:
+            print(f"ERROR: cannot read ledger {path}: {error}", file=sys.stderr)
+            return 2
+    old, new = reports
     for path, report in ((old_path, old), (new_path, new)):
         problem = _ledger_shape_error(report)
         if problem:
