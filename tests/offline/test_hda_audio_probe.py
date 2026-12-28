@@ -230,6 +230,21 @@ class ProbeTests(unittest.TestCase):
                     self.assertIn(name, r["error"])
                     runner.assert_not_called()
 
+    def test_summary_does_not_borrow_missing_status_from_another_endpoint(self):
+        present = hp.parse_eld("monitor_name Desk\nmonitor_present 1\n")
+        valid = hp.parse_eld("monitor_name Projector\neld_valid 1\n")
+        self.assertEqual((present["monitor_name"], present["monitor_present"], present["eld_valid"]),
+                         ("Desk", 1, None))
+        self.assertEqual((valid["monitor_name"], valid["monitor_present"], valid["eld_valid"]),
+                         ("Projector", None, 1))
+        report = {
+            "present": True, "error": None, "audio_bdf": "0000:01:00.1",
+            "driver": "fixture", "card": 1, "codecs": [],
+            "elds": {"eld#0.0": present, "eld#0.1": valid},
+            "pcm": [3, 7], "pcm_test": {"7": {"rc": 5}},
+        }
+        self.assertIn("presence=1(eld) eld_valid=1/2 pcm=[3 7:rc5]", hp.summary(report))
+
     def test_presence_from_eld_without_device_lines(self):
         # codecs without dp_mst print no "Dev NN: PD = ..." lines; the ELD is then the presence source
         legacy = "\n".join(ln for ln in CODEC.splitlines() if "Dev 0" not in ln and "Devices:" not in ln) + "\n"
