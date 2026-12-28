@@ -5059,3 +5059,19 @@ Existing entries keep their original numbers.
   requests an unimplemented instruction and sees `INVALID_ARGUMENT`.
 - **Code:** `src/nvidia/src/rmapi/nvml_ctrl.rs` (`thermal_system_execute_v2`).
 - **Status:** open.
+
+## Display raster position
+
+### SD-3812: `GET_SCANLINE` on the local modeset path is refused, not answered
+
+- **Stock:** `0x00730104` (`_nv025650rm`) answers the live scanline. `_nv035366rm` reads the raster generator line
+  (`0x616340 + 0x800 * head` on display IP 2.x, `0x616330 + 0x800 * head` from 3.0 on) and rebases it with the head's
+  timing. Its older 32-byte sibling `0x00730103` (`_nv025622rm`) reports raster positions too.
+- **nvdriver:** the `GET_SCANLINE` arm of the local `NV0073` handler answers `NOT_SUPPORTED` (0x56) for a valid head.
+- **Why:** that handler has neither register access nor the head timing (`HeadRasterState`). It used to return the
+  mode's height, which looks like a position but never moves.
+- **Stock's likely reason:** none needed, this is a gap in nvdriver.
+- **Suspect it when:** a client on the local modeset path polls the scanline and gets 0x56.
+- **Code:** `src/nvidia/src/gpu/display_channels.rs` (`handle_nv0073_ctrl`); the traced reader is ready in
+  `src/nvidia/src/gpu/raster_scanline.rs` (`read_current_scanline`).
+- **Status:** open (issue #3407).
