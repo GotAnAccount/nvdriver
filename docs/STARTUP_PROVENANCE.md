@@ -32,6 +32,24 @@ records. Run:
 python3 tools/parse_startup_provenance.py captured-kernel.log > observations.json
 ```
 
+For a portable input format, use plain kernel message text (for example, saved
+`journalctl -k -o cat` output) or dmesg text with a bracketed numeric timestamp
+such as `[  12.345678]`. Keep the `nvidia_rs <BDF>:` prefix and the rest of each
+message intact. The timestamp is not used to correlate records. Avoid the
+default journal display prefix (date, hostname, and `kernel:`) and human-readable
+dmesg timestamps; those wrappers are not part of the provenance record format.
+
+Exit status `0` means the report contains at least one attempt and all attempts
+are capture-complete. Status `1` still produces a JSON report, but it contains
+no attempts or at least one incomplete attempt. Invalid arguments, unreadable
+input, and rejected records produce a diagnostic on stderr and exit status `2`.
+
+The JSON report lists observations in `attempts`, with one object per attempt
+identified by `bdf` and `attempt`. Each object has a boolean `capture_complete`
+and a `missing_or_inconsistent` array of diagnostic strings. A single report
+can contain both complete and incomplete attempts; inspect these fields on each
+attempt separately. The top-level `qualification` remains `"not established"`.
+
 The parser correlates device BDF and attempt, validates required staged roles
 and fact fields, preserves digest failures and missing data, and refuses
 duplicates/ambiguous or malformed records with the identifiable nvidia_rs provenance v1/v2 marker. Lines lacking that marker cannot be identified as provenance; a truncated or omitted log is not proof of completeness. The input hash identifies the
