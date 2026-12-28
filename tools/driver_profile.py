@@ -1726,9 +1726,10 @@ def rpc_items(version: str, base: str) -> list:
             continue
         known = handled is None or name in handled
         what = ("newly dispatched" if a is None else
-                f"handler `{b['handler']}` body changed" if a["body_sha256"] != b["body_sha256"] else
                 f"handler or structure changed ({a['handler']}/{a['structure']} -> {b['handler']}/{b['structure']})"
-                if a != b else f"structure `{b['structure']}` layout changed")
+                if (a["handler"], a["structure"]) != (b["handler"], b["structure"]) else
+                f"handler `{b['handler']}` body changed" if a["body_sha256"] != b["body_sha256"] else
+                f"structure `{b['structure']}` layout changed")
         note = "" if known else " (not in gsp_event::HANDLED: port it)"
         items.append(item("rpc", f"rpc:dispatch:{name}", f"`{name}`: {what}{note}", True, evidence=evidence))
     for name, fields in sorted(required.items()):
