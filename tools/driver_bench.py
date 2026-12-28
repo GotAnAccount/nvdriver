@@ -1483,7 +1483,10 @@ def metric_comparison(a, b, min_effect, context=None):
         footprints = [{(row.get("bytes"), row.get("page_bytes"))
                        for row in entry["trials"] if "value" in row}
                       for entry in (left, right)]
-        if (context["hardware_mismatch"] or name.startswith(differing_llm)
+        unknown_readback_workload = name == "managed_cpu_readback_us" and any(
+            None in footprint for footprint in footprints[0]
+        )
+        if (unknown_readback_workload or context["hardware_mismatch"] or name.startswith(differing_llm)
                 or footprints[0] != footprints[1] or len(footprints[0]) != 1):
             rows[name] = (None, "different workloads")
             continue
