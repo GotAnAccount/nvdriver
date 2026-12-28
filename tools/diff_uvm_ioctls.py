@@ -126,9 +126,13 @@ def collect(root: Path, tmp: Path, tag: str):
         if name in layouts:
             raise SystemExit(f"{tag}: duplicate layout for {name}")
         layouts[name] = "\n".join(" ".join(line.split()) for line in body.splitlines() if line.strip())
-    # GDB prints the size before the closing brace, which can still be missing in a truncated block.
+    # A nested aggregate's size and closing brace can look like the outer footer after truncation.
     footer = re.compile(r"/\*\s*total size \(bytes\):\s*\d+\s*\*/\n}\Z")
-    partial = [t for t in types if not footer.search(layouts.get(t, ""))]
+    partial = []
+    for t in types:
+        layout = layouts.get(t, "")
+        if not footer.search(layout) or layout.count("{") != layout.count("}"):
+            partial.append(t)
     if r.returncode != 0 or partial:
         sys.stderr.write(r.stderr[-2000:])
         raise SystemExit(f"gdb layouts incomplete for {tag} (rc {r.returncode}): {partial[:5]}")
