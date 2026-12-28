@@ -145,11 +145,21 @@ class ClockRegisterPolicyAndTimerToolsTest(unittest.TestCase):
             "name": "Example", "class_id": 0x123, "gpu_offset": 0x10,
             "slots": 1, "early": False, "gv100_instances": 1,
         }
-        order = {"class_id": "0x123", "flags": 1}
+        order = {"index": 0, "class_id": "0x123", "flags": 1}
         cases = (
-            ([child], [order, {"class_id": "000123", "flags": 2}], None),
+            ([child], [order, {"index": 1, "class_id": "000123", "flags": 2}], None),
             ([child, {**child, "gpu_offset": 0x18}], [order], "duplicate child class ID 0x123"),
-            ([child], [order, {"class_id": "000123", "flags": 3}], "overlapping order flags 0x1 for class 0x123"),
+            ([child], [order, {"index": 1, "class_id": "000123", "flags": 3}],
+             "overlapping order flags 0x1 for class 0x123"),
+            *(
+                ([child], [order, row], f"order_list row 1: expected index 1, got {row.get('index')!r}")
+                for row in (
+                    {"index": 0, "class_id": "0x99", "flags": 2},
+                    {"index": 2, "class_id": "0x99", "flags": 2},
+                    {"class_id": "0x99", "flags": 2},
+                    {"index": True, "class_id": "0x99", "flags": 2},
+                )
+            ),
         )
         for children, order_list, error in cases:
             with self.subTest(error=error):

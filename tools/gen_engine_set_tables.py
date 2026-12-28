@@ -134,7 +134,11 @@ def render():
         f"pub static ORDER: [Order; {len(data['order_list'])}] = [",
     ]
     order_flags = {}
-    for entry in data["order_list"]:
+    # Class IDs may repeat; the dossier's row index identifies each occurrence.
+    for index, entry in enumerate(data["order_list"]):
+        source_index = entry.get("index")
+        if type(source_index) is not int or source_index != index:
+            raise SystemExit(f"order_list row {index}: expected index {index}, got {source_index!r}")
         class_id = int(entry["class_id"], 16)
         flags = entry["flags"]
         previous = order_flags.get(class_id, 0)
