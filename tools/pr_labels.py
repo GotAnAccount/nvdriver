@@ -58,7 +58,9 @@ def size_label(changed_lines: int) -> str:
 
 
 def area_labels(path: str) -> set[str]:
-    out = {a for a, pre in AREA_PREFIXES.items() if path.startswith(pre)}
+    out = {area for area, entries in AREA_PREFIXES.items()
+           if any(path.startswith(entry) if entry.endswith("/") else path == entry
+                  for entry in entries)}
     if path.endswith(".md"):
         out.add("area/docs")
     low = path.lower()
