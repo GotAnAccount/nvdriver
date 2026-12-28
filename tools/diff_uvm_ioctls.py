@@ -30,6 +30,11 @@ from gmc_facts import checkout_release  # noqa: E402
 
 HEADERS = ["uvm_linux_ioctl.h", "uvm_ioctl.h"]
 TYPEDEF = re.compile(r"\}\s*(UVM_\w+_PARAMS)\s*;")
+# The recorded release layouts use the shared parameter type for these V2 opcodes.
+PARAM_LAYOUT_ALIASES = {
+    "UVM_TOOLS_INIT_EVENT_TRACKER_V2_PARAMS": "UVM_TOOLS_INIT_EVENT_TRACKER_PARAMS",
+    "UVM_TOOLS_GET_PROCESSOR_UUID_TABLE_V2_PARAMS": "UVM_TOOLS_GET_PROCESSOR_UUID_TABLE_PARAMS",
+}
 TOOL_TIMEOUT = 120
 PROBE_TIMEOUT = 30
 
@@ -156,6 +161,10 @@ def layout_size(layout: str) -> int | None:
 
 
 def check_rust(n5, n6, l6, profile: str) -> int:
+    l6 = l6.copy()
+    for alias, shared in PARAM_LAYOUT_ALIASES.items():
+        if shared in l6:
+            l6.setdefault(alias, l6[shared])
     src = Path(__file__).resolve().parents[1] / "src/nvidia/src"
     rs = (src / "uvm/ioctl.rs").read_text()
     prof_path = src / "profile" / f"v{profile.replace('.', '_')}.rs"
@@ -196,7 +205,9 @@ def check_rust(n5, n6, l6, profile: str) -> int:
             errors.append(f"{nm} {cmd:#x}: not a 615 command")
             continue
         if params_of(name) not in l6:
-            continue  # no params struct (collect has every struct the headers declare)
+            if size or st:
+                errors.append(f"{nm} {cmd:#x}: missing 615 layout for {params_of(name)}")
+            continue
         body = l6[params_of(name)]
         size6 = layout_size(body)
         st6 = re.search(r"/\* *(\d+) *\| *4 \*/ NV_STATUS rmStatus", body)
@@ -211,6 +222,8 @@ def check_rust(n5, n6, l6, profile: str) -> int:
         name = by_number[cmd]
         if params_of(name) in l6:
             errors.append(f"{name} {cmd:#x}: a 615 command without a route")
+    if not checked and not errors:
+        errors.append("no UVM route layouts checked")
     for e in errors:
         print("FAIL", e)
     print(f"{checked} routes checked against 615, {len(removed)} removed; {'OK' if not errors else 'FAILED'}")
