@@ -115,6 +115,17 @@ class ProvenanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "line 4: malformed provenance"):
             parse("\n".join(noise + ["nvidia_rs broken: provenance v2 begin"]))
 
+    def test_dmesg_prefixes_distinguish_records_from_quoted_payloads(self):
+        records = [line.removeprefix("[ 42.5] ") for line in lines_v2()]
+        expected = parse("\n".join(lines_v2()))
+        self.assertTrue(expected[0]["capture_complete"])
+        for timestamp in ("", "[    42.500000] "):
+            with self.subTest(timestamp=timestamp):
+                capture = [timestamp + line for line in records]
+                quotes = [timestamp + "other_driver: replayed: " + line for line in records]
+                self.assertEqual(parse("\n".join(quotes)), [])
+                self.assertEqual(parse("\n".join(capture + quotes)), expected)
+
     def test_truncated_record_is_not_silently_ignored(self):
         for tail in (PREFIX + "provenance v1 ", PREFIX + "provenance v1", "nvidia_rs broken: provenance v1 begin"):
             with self.assertRaisesRegex(ValueError, "malformed provenance"):

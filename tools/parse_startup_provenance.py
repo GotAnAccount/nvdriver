@@ -35,9 +35,10 @@ def parse(raw):
         # Both the record and malformed-prefix patterns require this literal.
         if "provenance v" not in line:
             continue
-        match = PREFIX.search(line)
+        message = re.sub(r"^\s*(?:\[\s*[0-9]+\.[0-9]+\]\s*)?", "", line)
+        match = PREFIX.match(message)
         if not match:
-            if re.search(r"\bnvidia_rs\b.*\bprovenance v[12]\b", line):
+            if re.match(r"nvidia_rs\b.*\bprovenance v[12]\b", message):
                 raise ValueError(f"line {lineno}: malformed provenance prefix or truncated record")
             continue
         bdf, version, record = match.groups()
