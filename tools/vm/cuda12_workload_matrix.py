@@ -197,6 +197,32 @@ def _ipc_child(mbytes, ebytes, q):
         q.put(("ERR", str(exc)))
 
 
+class WorkloadSkipped(RuntimeError):
+    """An optional workload could not run."""
+
+
+def _run_cases(cases):
+    passed = skipped = failed = 0
+    for name, run in cases:
+        try:
+            detail = run()
+        except WorkloadSkipped as exc:
+            print(f"WORKLOAD_SKIP {name} {exc}", flush=True)
+            skipped += 1
+        except Exception as exc:
+            print(f"WORKLOAD_FAIL {name} {exc}", flush=True)
+            failed += 1
+        else:
+            print(f"WORKLOAD_PASS {name} {detail or ''}", flush=True)
+            passed += 1
+    counts = f"passed={passed} skipped={skipped} failed={failed}"
+    if failed:
+        print(f"CUDA12_MATRIX_FAIL count={failed} {counts}", flush=True)
+        return 1
+    print(f"CUDA12_MATRIX_PASS all={passed} {counts}", flush=True)
+    return 0
+
+
 def main():
     cu = _find_lib(("libcuda.so.1", "libcuda.so"))
     rt = _find_lib(("libcudart.so.12", "libcudart.so"))
@@ -204,15 +230,6 @@ def main():
     lt = _find_lib(("libcublasLt.so.12", "libcublasLt.so"))
 
     _checked_call(rt.cudaSetDevice, 0)
-    failures = []
-
-    def run_case(name, fn):
-        try:
-            detail = fn()
-            print(f"WORKLOAD_PASS {name} {detail or ''}", flush=True)
-        except Exception as exc:
-            print(f"WORKLOAD_FAIL {name} {exc}", flush=True)
-            failures.append((name, str(exc)))
 
     def test_cublas_gemms():
         with ExitStack() as resources:
@@ -578,25 +595,24 @@ def main():
             notes.append(f"nvml_temp={temp.value}C")
         except RuntimeError:
             notes.append("nvml=skipped")
-        return " ".join(notes)
+        detail = " ".join(notes)
+        if notes == ["ggml_cuda=skipped", "nvml=skipped"]:
+            raise WorkloadSkipped(detail)
+        return detail
 
-    run_case("cublas_f32_fp16_bf16_tc", test_cublas_gemms)
-    run_case("cublaslt_matmul", test_cublaslt)
-    run_case("streams_events_pinned", test_streams_events_pinned)
-    run_case("cuda_graphs_5x", test_cuda_graphs)
-    run_case("cuda_malloc_async", test_malloc_async)
-    run_case("cuda_vmm", test_vmm)
-    run_case("managed_attach_policy_kernel", test_managed_memory_attach_and_kernel)
-    run_case("memcpy2d_and_host_register", test_memcpy2d_and_host_register)
-    run_case("multiprocess_4x_cublas", test_multiprocess_cublas)
-    run_case("cuda_ipc_mem_and_event", test_cuda_ipc)
-    run_case("ggml_cuda_and_nvml", test_optional_ggml_and_nvml)
-
-    if failures:
-        print(f"CUDA12_MATRIX_FAIL count={len(failures)}", flush=True)
-        return 1
-    print("CUDA12_MATRIX_PASS all=11", flush=True)
-    return 0
+    return _run_cases((
+        ("cublas_f32_fp16_bf16_tc", test_cublas_gemms),
+        ("cublaslt_matmul", test_cublaslt),
+        ("streams_events_pinned", test_streams_events_pinned),
+        ("cuda_graphs_5x", test_cuda_graphs),
+        ("cuda_malloc_async", test_malloc_async),
+        ("cuda_vmm", test_vmm),
+        ("managed_attach_policy_kernel", test_managed_memory_attach_and_kernel),
+        ("memcpy2d_and_host_register", test_memcpy2d_and_host_register),
+        ("multiprocess_4x_cublas", test_multiprocess_cublas),
+        ("cuda_ipc_mem_and_event", test_cuda_ipc),
+        ("ggml_cuda_and_nvml", test_optional_ggml_and_nvml),
+    ))
 
 
 if __name__ == "__main__":
