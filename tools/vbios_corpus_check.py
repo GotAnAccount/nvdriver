@@ -414,15 +414,23 @@ def cmp_dcb(p, envy):
     if len(outs) != d["count"]:
         iss.append(f"entry count parser declared {d['count']}, reported {len(outs)}")
     for i, (e, o) in enumerate(zip(ev, outs, strict=False)):
-        for k in ("type", "i2c", "heads", "conn", "ctype", "bus", "loc", "links"):
+        fields = ["type", "i2c", "heads", "conn", "ctype", "bus", "loc"]
+        if e["type"] not in NO_LINKS:
+            fields.append("links")
+        if e["type"] != 8:  # envytools prints OR 0 for WFD
+            fields.append("or")
+        h = envy["hpd"].get(e["conn"])
+        required = fields if h is None else [*fields, "chp"]
+        missing = [k for k in required if k not in o]
+        if missing:
+            iss.append(f"out{i} missing parser fields: {', '.join(missing)}")
+            continue
+        for k in fields:
             # A 0xff CONN record is the documented skip sentinel; the parser correctly
             # represents that connector as absent (-1) rather than as a physical connector.
             skip_connector = k == "ctype" and e[k] == 0xff and o[k] == -1
-            if e[k] != o[k] and not skip_connector and not (k == "links" and e["type"] in NO_LINKS):
+            if e[k] != o[k] and not skip_connector:
                 iss.append(f"out{i} {k}: envytools {e[k]}, parser {o[k]}")
-        if e["type"] != 8 and e["or"] != o["or"]:      # envytools prints OR 0 for WFD
-            iss.append(f"out{i} or: envytools {e['or']}, parser {o['or']}")
-        h = envy["hpd"].get(e["conn"])
         if h is not None and h != o["chp"]:
             iss.append(f"out{i} hotplug: envytools {h:#x}, parser {o['chp']:#x}")
     return ("semantic-discrepancy" if iss else "agree"), iss
