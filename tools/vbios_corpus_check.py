@@ -817,7 +817,10 @@ def main(argv=None):
     parser, fuzz = {}, None
     if any(c in PARSER_CHECKS for c in checks):
         if a.parser_jsonl:
-            src = Path(a.parser_jsonl).read_text()
+            try:
+                src = Path(a.parser_jsonl).read_text()
+            except (OSError, UnicodeError) as exc:
+                ap.error(f"cannot read parser output {a.parser_jsonl}: {exc}")
         else:
             try:
                 with staging() as (tmp, lock):
