@@ -1694,6 +1694,9 @@ def _ledger_shape_error(report) -> str | None:
     missing = [field for field in ("summary", "totals", "entries") if field not in report]
     if missing:
         return "missing " + ", ".join(missing)
+    for field in ("summary", "totals"):
+        if not isinstance(report[field], dict):
+            return f"{field} is not an object"
     if not isinstance(report["entries"], list):
         return "entries is not a list"
     for index, entry in enumerate(report["entries"]):
