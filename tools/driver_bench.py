@@ -1675,11 +1675,12 @@ def sharing_header(runs):
 def field_report_tables(original, runs, min_effect, context, comparison):
     llm_names = {name for case in GROUPS["LLM"] for name in metric_names(case)}
     opted_out = [
-        not run.get("llm") and all(
+        selection_reason(argparse.Namespace(**({"skip": []} | shared["settings"])), "llm_cuda") is not None
+        and not run.get("llm") and all(
             trial.get("error", {}).get("code") == "user_skipped"
             for name in llm_names & run["metrics"].keys() for trial in run["metrics"][name]["trials"]
         )
-        for run in original
+        for run, shared in zip(original, runs, strict=True)
     ]
     if all(opted_out):
         without_llm = [{**run, "metrics": {name: row for name, row in run["metrics"].items()

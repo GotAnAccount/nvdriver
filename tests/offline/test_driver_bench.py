@@ -1107,6 +1107,24 @@ class DriverBenchTest(unittest.TestCase):
             result = json.loads((root / "result.json").read_text())
             self.assertFalse(result["runs"][0]["settings"]["llm"])
 
+    def test_field_report_does_not_call_missing_requested_backend_opted_out(self):
+        cuda_metric, vulkan_metric = "llm_cuda_tg128_tps", "llm_vulkan_tg128_tps"
+        a = capture("nvidia", {cuda_metric: samples([100] * 5)})
+        b = capture("nvidia_rs", {vulkan_metric: samples([200] * 5)})
+        b["settings"].update(llm=True, llm_backend="vulkan")
+        for runs in ((a, b), (b, a)):
+            self.assertEqual(bench.metric_comparison(*runs, bench.DEFAULT_MIN_EFFECT),
+                             dict.fromkeys((cuda_metric, vulkan_metric), (None, "failed on one side")))
+        b["metrics"].clear()
+        runs = (a, b)
+        comparison = bench.compare(*runs)
+        context = bench.comparison_context(*runs)
+        for selector in ({"llm": True}, {"llm": False, "only": ["llm"]}):
+            with self.subTest(selector=selector):
+                b["settings"].update(selector)
+                _, note = bench.field_report_tables(runs, runs, bench.DEFAULT_MIN_EFFECT, context, comparison)
+                self.assertNotIn("opted out", note)
+
     def test_sharing_report_renders_legacy_llm_capture_and_preserves_new_metadata(self):
         metric = "llm_cuda_tg128_tps"
         load = "llm_cuda_load_ms"
