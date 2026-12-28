@@ -110,6 +110,34 @@ class OracleCoverageTests(unittest.TestCase):
                 self.assertIs(sys.argv, argv)
                 self.assertFalse(Emulator().call())
 
+    def test_missing_symbol_makes_partial_report_fail(self) -> None:
+        import contextlib
+        import io
+        import json
+        import tempfile
+
+        class Emulator:
+            enable_coverage = reset = call = lambda self: None
+            functions = [(0x1000, 1, "present"), (0x2000, 1, "missing")]
+
+            def executed_addresses(self):
+                return {0x1000, 0x2000}
+
+        fake = types.SimpleNamespace(Emulator=Emulator, ORIGINAL_BYTES=b"", ORIGINAL=Path("fake.o"))
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(sys.modules, {"rmapi_binary_emulator": fake}),
+            patch.object(oc.runpy, "run_path", side_effect=lambda *a, **kw: Emulator().call()),
+            patch.object(oc, "disassemble_binary", return_value={"present": [(0x1000, "ret")]}),
+        ):
+            for args in ([], ["--symbol", "present", "--symbol", "missing"]):
+                with self.subTest(args=args), contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(oc.main([str(Path(tmp) / "oracle.py"), *args]), 1)
+                    report = json.loads(out.getvalue())
+                    self.assertEqual(report["functions_profiled"], 1)
+                    self.assertEqual(report["functions"][0]["function"], "present")
+                    self.assertIn("missing", report["error"])
+
     def test_nonzero_system_exit_and_no_emulator_error_propagate(self) -> None:
         import tempfile
 
