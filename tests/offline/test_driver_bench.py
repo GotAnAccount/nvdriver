@@ -1058,6 +1058,18 @@ class DriverBenchTest(unittest.TestCase):
             self.assertIn("| [single](ada/single.json) |", summary)
             self.assertFalse((destination.parent / "COMBINED.md").exists())
 
+    def test_sharing_report_rejects_non_object_allocation_fallback(self):
+        name = "vram_64_mib_alloc_us"
+        report = capture("nvidia", {name: samples([10] * 5, 64 * cuda.MIB)})
+        report["metrics"][name]["trials"][0]["fallbacks"] = [None]
+        with tempfile.TemporaryDirectory() as tmp, redirect_stderr(io.StringIO()) as stderr:
+            path = Path(tmp) / "capture.json"
+            out = Path(tmp) / "out"
+            path.write_text(json.dumps(report))
+            self.assertEqual(bench.main(["report", str(path), "--out-dir", str(out)]), 1)
+            self.assertIn(f"invalid allocation fallbacks for {name}", stderr.getvalue())
+            self.assertFalse(out.exists())
+
     def test_sharing_report_replaces_links_without_truncating_their_targets(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
             root = Path(tmp)

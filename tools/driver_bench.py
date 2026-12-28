@@ -1320,6 +1320,9 @@ def validate(report):
                 page = row.get("page_bytes")
                 if page is not None and (type(page) is not int or page <= 0):
                     raise ValueError(f"invalid page size for {name}")
+                fallbacks = row.get("fallbacks", [])
+                if not isinstance(fallbacks, list) or not all(isinstance(item, dict) for item in fallbacks):
+                    raise ValueError(f"invalid allocation fallbacks for {name}")
                 number(row["value"], name)
                 count += 1
             else:
