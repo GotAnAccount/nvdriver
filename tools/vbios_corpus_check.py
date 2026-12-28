@@ -411,6 +411,8 @@ def cmp_dcb(p, envy):
     ev, outs = envy["entries"], d["outputs"]
     if len(ev) != d["count"]:
         iss.append(f"entry count envytools {len(ev)}, parser {d['count']}")
+    if len(outs) != d["count"]:
+        iss.append(f"entry count parser declared {d['count']}, reported {len(outs)}")
     for i, (e, o) in enumerate(zip(ev, outs, strict=False)):
         for k in ("type", "i2c", "heads", "conn", "ctype", "bus", "loc", "links"):
             # A 0xff CONN record is the documented skip sentinel; the parser correctly
