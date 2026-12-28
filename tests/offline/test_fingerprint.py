@@ -319,6 +319,21 @@ class RateLimit(unittest.TestCase):
 
 
 class IssueDedupTests(unittest.TestCase):
+    def test_new_issue_creation_stops_at_daily_cap(self):
+        repo = "example/project"
+        info = {"url": "https://example.invalid/runs/42", "headSha": "0123456789abcdef",
+                "jobs": [{"name": "build", "conclusion": "failure"}]}
+        recent = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        for count, expected_writes in ((4, [("issue", "create")]), (5, [])):
+            issues = "\n".join(json.dumps({"number": n, "body": None, "createdAt": recent})
+                               for n in range(1, count + 1))
+            with self.subTest(count=count), patch.object(
+                fp, "_gh", side_effect=[json.dumps(info), LOG_A, issues, ""],
+            ) as gh:
+                self.assertEqual(fp.run(repo, 42, False), 0)
+                writes = [tuple(call.args[0][:2]) for call in gh.call_args_list[3:]]
+                self.assertEqual(writes, expected_writes)
+
     def test_existing_closed_issue_is_reopened_and_commented_once(self):
         repo = "example/project"
         url = "https://example.invalid/runs/42"
