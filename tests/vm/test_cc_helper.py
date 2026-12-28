@@ -106,6 +106,21 @@ class CcHelperTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"PATH": "", "CC": "env my-cc"}, clear=True):
                 self.assertEqual(available_cc_cmds(), [["env", "my-cc"]])
 
+    def test_compiler_choice_keeps_explicit_and_automatic_modes_separate(self) -> None:
+        env = {"CC": 'wrapper "/fake/custom cc" -O1'}
+        with mock.patch("shutil.which", side_effect=["/fake/gcc", None]) as which:
+            self.assertEqual(cc_cmd(env), ["wrapper", "/fake/custom cc", "-O1"])
+            which.assert_not_called()
+            self.assertEqual(available_cc_cmds(env), [["gcc"]])
+
+    def test_malformed_compiler_choice_is_rejected_when_used(self) -> None:
+        env = {"CC": '"unclosed'}
+        with mock.patch("shutil.which", return_value=None):
+            for select in (cc_cmd, available_cc_cmds):
+                with self.subTest(select=select.__name__):
+                    with self.assertRaisesRegex(ValueError, "No closing quotation"):
+                        select(env)
+
     def test_run_probe_forwards_args_and_returns_completed_process(self) -> None:
         completed = subprocess.CompletedProcess(["/tmp/probe"], 0, stdout="ok\n")
         with mock.patch.object(subprocess, "run", return_value=completed) as run_mock:
