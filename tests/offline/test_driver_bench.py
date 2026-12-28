@@ -125,6 +125,25 @@ class DriverBenchTest(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 bench.stats([value])
 
+    def test_results_tables_replace_stale_entries_after_last_pair_is_removed(self):
+        baseline = capture("nvidia", {"init_us": samples([40] * 5)})
+        candidate = capture("nvidia_rs", {"init_us": samples([20] * 5)})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "pair.json"
+            source.write_text(json.dumps({"schema": 1, "runs": [baseline, candidate]}))
+            args = ["--results-dir", directory, "--combined"]
+            summary, combined = root / "SUMMARY.md", root / "COMBINED.md"
+            self.assertEqual(results_table.main(args), 0)
+            self.assertIn("pair.json", summary.read_text())
+            self.assertIn("pair.json", combined.read_text())
+            source.unlink()
+            self.assertEqual(results_table.main(args), 0)
+            self.assertNotIn("pair.json", summary.read_text())
+            self.assertNotIn("pair.json", combined.read_text())
+            self.assertIn("No benchmark results.", summary.read_text())
+            self.assertIn("No paired stock and nvidia_rs results.", combined.read_text())
+
     def test_roundtrip_schema_and_failure_counts(self):
         name = "pinned_h2d_gbps"
         report = capture("nvidia_rs", {name: samples([5], 32 * cuda.MIB) + [failed(801, 4)]})
