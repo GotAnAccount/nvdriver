@@ -1641,7 +1641,8 @@ def semantic_diff(old: dict, new: dict) -> dict:
                 continue
             fields = sorted(
                 field for field in set(a) | set(b)
-                if field not in _LOCATION_FIELDS and a.get(field) != b.get(field)
+                if field not in _LOCATION_FIELDS
+                and (field not in a or field not in b or a[field] != b[field])
             )
             masked = [
                 field for field in _LOCATION_FIELDS
