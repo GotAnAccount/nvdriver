@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -35,6 +36,21 @@ def validate_oracle(proof):
 def validated_counts(counts):
  if len(counts)!=1:raise ValueError('inconsistent operation counts')
  return next(iter(counts))
+
+
+def parse_timing_rows(output, label):
+ rows=output.splitlines()
+ if len(rows)!=11:  # Twelve batches, excluding the warmup.
+  raise ValueError(f'{label}: expected 11 timing rows, got {len(rows)}')
+ samples=[[float(ns),int(writes),int(size)] for ns,writes,size in
+          (row.split(',') for row in rows)]
+ if any(not math.isfinite(ns) or ns<0 for ns,_,_ in samples):
+  raise ValueError(f'{label}: timing values must be finite and nonnegative')
+ if any(writes<0 or size<0 for _,writes,size in samples):
+  raise ValueError(f'{label}: write and byte counts must be nonnegative')
+ return samples
+
+
 def validate_counts(b,c,baseline_writes):
  if b['bytes']!=c['bytes']:raise ValueError('byte count mismatch')
  if b['writes']!=baseline_writes or c['writes']!=14:raise ValueError('unexpected baseline or candidate write count')
@@ -90,7 +106,8 @@ def main():
     for i in range(a.pairs):
      row={}
      for name in (['baseline','candidate'] if i%2==0 else ['candidate','baseline']):
-      row[name]=[[float(z) if j==0 else int(z) for j,z in enumerate(x.split(','))] for x in subprocess.check_output([str(bins[name]),str(n)],text=True,timeout=BENCH_TIMEOUT).splitlines()]
+      output=subprocess.check_output([str(bins[name]),str(n)],text=True,timeout=BENCH_TIMEOUT)
+      row[name]=parse_timing_rows(output,f'{name} subchannel {n} pair {i+1}')
      pairs.append(row)
     summary={}
     for name in bins:
