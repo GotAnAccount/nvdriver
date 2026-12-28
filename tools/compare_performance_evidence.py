@@ -6,6 +6,7 @@ Input is a caller-supplied JSON manifest. This checks internal consistency,
 not the authenticity of hardware observations or correctness attestations.
 """
 import argparse
+from fractions import Fraction
 import hashlib
 import json
 from evidence_json import loads as load_evidence
@@ -157,6 +158,7 @@ def compare(manifest):
     tolerance = number(manifest.get("regression_tolerance_pct", 0), "tolerance", positive=False)
     if not 0 <= tolerance <= 5:
         raise ValueError("tolerance must be in [0,5]")
+    threshold = 1 - Fraction(str(tolerance)) / 100
     pairs = manifest.get("pairs")
     if not isinstance(pairs, list) or len(pairs) < 5:
         raise ValueError("at least five paired captures required")
@@ -255,8 +257,14 @@ def compare(manifest):
             continue
         a, b = capture_metrics(stock, required), capture_metrics(cand, required)
         for key in required:
-            ratio = b[key] / a[key] if METRICS[key] == "higher" else a[key] / b[key]
-            ratios[key].append(number(ratio, "paired ratio"))
+            numerator, denominator = (b[key], a[key]) if METRICS[key] == "higher" else (a[key], b[key])
+            # Compare the reported metric values as decimals before rounding the ratio for JSON.
+            ratio = Fraction(str(numerator)) / Fraction(str(denominator))
+            try:
+                number(float(ratio), "paired ratio")
+            except OverflowError as exc:
+                raise ValueError("invalid paired ratio") from exc
+            ratios[key].append(ratio)
         entry = {"id": ident, "order": order, "stock": a, "candidate": b}
         spread = {role: latency_metrics(c["latency_samples_ms"])[1]
                   for role, c in (("stock", stock), ("candidate", cand)) if "latency_samples_ms" in c}
@@ -266,29 +274,24 @@ def compare(manifest):
     if abs(orders.count("stock-first") - orders.count("candidate-first")) > 1 or any(a == b for a, b in zip(orders, orders[1:])):
         blockers.append("run order not alternating and balanced")
     summaries = {}
+    any_improvement = False
     for key, values in ratios.items():
         if not values:
             blockers.append(f"{key}: no completed pairs")
             continue
-        ordered = sorted(values)
-        mid = len(ordered) // 2
-        # All ratios are finite and positive. Difference-first averaging
-        # avoids overflowing when the two middle ratios are near float max.
-        med = ordered[mid] if len(ordered) % 2 else (
-            ordered[mid - 1] + (ordered[mid] - ordered[mid - 1]) / 2
-        )
+        med = statistics.median(values)
         # A ratio below 1 means worse in either direction. Report all adverse
         # pairs and require a majority improvement for a positive claim.
-        threshold = 1 - tolerance / 100
         adverse = sum(v < threshold for v in values)
+        improved = sum(v > 1 for v in values)
         if med < threshold or adverse > len(values) / 2:
             blockers.append(f"{key}: material regression")
-        summaries[key] = {"direction": METRICS[key], "median_ratio": med,
-                          "min_ratio": min(values), "max_ratio": max(values),
-                          "improved_pairs": sum(v > 1 for v in values),
-                          "adverse_pairs": adverse, "pair_ratios": values}
+        any_improvement |= med > 1 and improved > len(values) / 2
+        summaries[key] = {"direction": METRICS[key], "median_ratio": float(med),
+                          "min_ratio": float(min(values)), "max_ratio": float(max(values)),
+                          "improved_pairs": improved,
+                          "adverse_pairs": adverse, "pair_ratios": list(map(float, values))}
     # No statistical significance or whole-driver claim from a small manifest.
-    any_improvement = any(s["median_ratio"] > 1 and s["improved_pairs"] > len(s["pair_ratios"]) / 2 for s in summaries.values())
     return {"schema": manifest["schema"], "capture_contents_checked": False,
             "comparison": comparison, "unlock_states": unlock_states, "conditions": conditions,
             "failure_counts": failures,

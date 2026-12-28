@@ -401,6 +401,24 @@ class EvidenceTest(unittest.TestCase):
             result = subprocess.run(cmd + ["--artifact-dir", tmp], check=True, capture_output=True)
             self.assertTrue(json.loads(result.stdout)["capture_contents_checked"])
 
+    def test_regression_threshold_uses_unrounded_ratios(self):
+        f = fixture()
+        f["required_metrics"] = ["throughput"]
+        for tolerance, stock, candidate, passes in (
+            (0.06, 12, 11.992799999999999, False),
+            (0.06, 12, 11.9928, True),
+            (3.28, 10000, 9672, True),
+        ):
+            with self.subTest(tolerance=tolerance, candidate=candidate):
+                f["regression_tolerance_pct"] = tolerance
+                for pair in f["pairs"]:
+                    pair["stock"]["metrics"] = {"throughput": stock}
+                    pair["candidate"]["metrics"] = {"throughput": candidate}
+                result = p.compare(f)
+                self.assertEqual(result["passes_declared_checks"], passes)
+                self.assertEqual(result["metrics"]["throughput"]["adverse_pairs"],
+                                 0 if passes else len(f["pairs"]))
+
     def test_general_workload(self):
         f = fixture()
         f["required_metrics"] = ["throughput", "energy_j"]
