@@ -28,7 +28,15 @@ for r in rows:
  lines.append(f'Product {{ device: {r["devid"].lower()}, subvendor: {sub("subvendorid")}, subdevice: {sub("subdevid")}, name: {q(r["name"])}, route: Route::{route} }},')
 lines+= ['];','pub static LEGACY: [Legacy; 1388] = [']
 legacy=json.loads((D/'pci-blacklist.json').read_text())
-for r in legacy:lines.append(f'Legacy {{ device: {r["device"]}, subvendor: {r["subvendor"]}, subdevice: {r["subdevice"]}, branch: {r["branch"]} }},')
+for r in legacy:
+    for field in ('device', 'subvendor', 'subdevice', 'branch'):
+        value = r.get(field)
+        if type(value) is not int:
+            sys.exit(f'pci-blacklist.json: {field} must be an integer')
+        bits = 8 if field == 'branch' else 16
+        if not 0 <= value < (1 << bits):
+            sys.exit(f'pci-blacklist.json: {field} outside u{bits} range: {value}')
+    lines.append(f'Legacy {{ device: {r["device"]}, subvendor: {r["subvendor"]}, subdevice: {r["subdevice"]}, branch: {r["branch"]} }},')
 lines+= ['];','pub static CHIPS: [ChipTuple; 113] = [']
 for r in json.loads((D/'chip-tuples.json').read_text())['tuples']:lines.append(f'ChipTuple {{ architecture: {r["architecture"]}, implementation: {r["implementation"]}, soc: {r["soc_combined"]} }},')
 lines+= ['];']
