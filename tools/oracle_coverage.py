@@ -20,6 +20,7 @@ import runpy
 import subprocess
 import sys
 from bisect import bisect_left
+from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
 
@@ -262,7 +263,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="Write JSON coverage report to file (not written if the objdump input cannot be staged)")
     args = ap.parse_args(argv)
 
-    report = profile_oracle_script(Path(args.script), symbols=args.symbol)
+    with redirect_stdout(sys.stderr):
+        report = profile_oracle_script(Path(args.script), symbols=args.symbol)
     if args.output and not report.get("error", "").startswith(STAGING_ERROR):
         out_path = Path(args.output)
         out_path.parent.mkdir(parents=True, exist_ok=True)
