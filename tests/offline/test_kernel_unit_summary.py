@@ -25,6 +25,17 @@ class KernelUnitSummaryTests(unittest.TestCase):
                         outcome = "FAILED" if failed else "ok"
                         log = (f"test result: {outcome}. {passed} passed; {failed} failed; "
                                f"{skipped} ignored; 0 measured; 0 filtered out\n")
+                    if name == "mixed" and index == 0:
+                        log = ("test tests::ignored_value_is_retained ... ok\n"
+                               "test tests::accepts_value ... ok\n" + log)
+                    if name == "mixed" and index == 1:
+                        # libtest PrettyFormatter prints `ignored, <reason>` on the test line.
+                        log = (
+                            "test tests::loads_default ... ok\n"
+                            "test tests::needs_fixture ... ignored, fixture unavailable\n"
+                            "test tests::needs_oracle ... ignored, expected transcript: "
+                            "test result: ok. 99 passed; 0 failed; 0 ignored;\n" + log
+                        )
                     Path(out, f"log.{index}").write_text(log)
                 result = subprocess.run(
                     ["/bin/sh", "-ec", 'out=$1 total=$2 status=$3 shards=$4\n' + report,
