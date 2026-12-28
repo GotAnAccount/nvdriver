@@ -1051,7 +1051,8 @@ class FieldReportCollectorTests(unittest.TestCase):
                 run_cmd=lambda cmd, **_k: subprocess.CompletedProcess(
                     cmd,
                     0,
-                    stdout="nvdriver/0.4.0, 6.12.0-visible-alice, x86_64: ```installed``` 10.0.0.5\n",
+                    stdout="nvdriver/0.4.0, 6.12.0-visible-alice, x86_64: ```installed``` 10.0.0.5\n"
+                           "nvdriver/0.4.0, 6.13.0, x86_64: built\n",
                     stderr="",
                 ),
             )
@@ -1062,10 +1063,12 @@ class FieldReportCollectorTests(unittest.TestCase):
         self.assertNotIn("10.0.0.5", dkms["entries"][0])
         self.assertIn("<IP>", dkms["entries"][0])
         self.assertIn("<HOST>", dkms["entries"][0])
+        self.assertIn("6.12.0-<HOST>-alice, x86_64: ```installed```", dkms["entries"][0])
+        self.assertEqual(dkms["entries"][1:], ["nvdriver/0.4.0, 6.13.0, x86_64: built"])
 
         md = collector.format_markdown(report)
         self.assertIn("### DKMS status", md)
-        self.assertIn("````text\nnvdriver/0.4.0,", md)
+        self.assertIn("````text\n" + "\n".join(dkms["entries"]) + "\n````", md)
         self.assertEqual(dkms["source_trees"], ["nvdriver-0.4.0-<HOST>"])
         self.assertIn("`/usr/src`: `nvdriver-0.4.0-<HOST>`", md)
         self.assertIn("**Warning:** DKMS artifacts and install.sh systemd units are both present", md)
