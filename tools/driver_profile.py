@@ -1726,6 +1726,8 @@ def rpc_items(version: str, base: str) -> list:
             continue
         known = handled is None or name in handled
         what = ("newly dispatched" if a is None else
+                f"handler `{a['handler']}` removed; event remains listed" if a["handler"] and not b["handler"] else
+                f"handler `{b['handler']}` added to existing event" if b["handler"] and not a["handler"] else
                 f"handler or structure changed ({a['handler']}/{a['structure']} -> {b['handler']}/{b['structure']})"
                 if (a["handler"], a["structure"]) != (b["handler"], b["structure"]) else
                 f"handler `{b['handler']}` body changed" if a["body_sha256"] != b["body_sha256"] else
