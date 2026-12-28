@@ -139,9 +139,11 @@ def validate_gp100_result(serial, iommu):
         errors.append("guest reported a GP100 load or unload failure")
     domain = "true" if iommu else "false"
     expected = f'{{"checks":{GP100_CHECKS},"iommu_dma_domain":{domain},"gpu_parity":false}}'
-    found = re.findall(r"NV_RS_VM_GP100_PASS ([^\r\n]*)", serial)
+    passes = list(re.finditer(r"NV_RS_VM_GP100_PASS ([^\r\n]*)", serial))
+    found = [match[1] for match in passes]
     if found != [expected]:
         errors.append(f"expected one GP100 result {expected}, found {found}")
-    if serial.count("NV_RS_VM_GP100_CLEAN_UNLOAD") != 1:
+    unloads = list(re.finditer(r"\bNV_RS_VM_GP100_CLEAN_UNLOAD\b", serial))
+    if len(unloads) != 1 or (passes and unloads[0].start() < passes[-1].end()):
         errors.append("missing clean unload after the GP100 profile")
     return errors
