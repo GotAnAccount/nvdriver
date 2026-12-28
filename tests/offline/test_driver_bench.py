@@ -1107,6 +1107,26 @@ class DriverBenchTest(unittest.TestCase):
             result = json.loads((root / "result.json").read_text())
             self.assertFalse(result["runs"][0]["settings"]["llm"])
 
+    def test_field_report_only_labels_saved_llm_exclusions_as_opted_out(self):
+        for selection, excluded in (
+            ({}, False),
+            ({"llm": False}, False),
+            ({"llm_backend": "cuda"}, False),
+            ({"skip": ["llm"], "llm_backend": "vulkan"}, True),
+            ({"only": ["cold"], "llm_backend": "both"}, True),
+            ({"llm": False, "only": []}, True),
+        ):
+            with self.subTest(selection=selection):
+                run = capture("nvidia", {"init_us": samples([100] * 5)})
+                run["settings"] = {"repetitions": 5, "timeout_s": 30, **selection}
+                with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+                    source = Path(tmp) / "input.json"
+                    source.write_text(json.dumps(run))
+                    self.assertEqual(bench.main(["report", str(source), "--field-report", "--out-dir", tmp]), 0)
+                    field = (Path(tmp) / "field-report-benchmark.md").read_text()
+                self.assertEqual("LLM test: not run (opted out)" in field, excluded)
+                self.assertEqual("LLM greedy output digest unavailable." in field, not excluded)
+
     def test_field_report_does_not_call_missing_requested_backend_opted_out(self):
         cuda_metric, vulkan_metric = "llm_cuda_tg128_tps", "llm_vulkan_tg128_tps"
         a = capture("nvidia", {cuda_metric: samples([100] * 5)})
