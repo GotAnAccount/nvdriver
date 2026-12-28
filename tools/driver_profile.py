@@ -1379,7 +1379,7 @@ def generate_locked(check: bool) -> int:
                   f"{p.stem} --base {saved_base}")
             continue
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(rendered[p])
+        write_whole(p, rendered[p])
         print(f"  wrote {p.relative_to(ROOT)}")
     print(f"driver profiles: {', '.join(versions)}")
     return 0
@@ -1426,6 +1426,8 @@ def write_whole(dst: Path, text: str):
     try:
         with os.fdopen(fd, "w") as f:
             f.write(text)
+        if dst.exists():
+            shutil.copymode(dst, name)
         os.replace(name, dst)
     except BaseException:
         Path(name).unlink(missing_ok=True)
