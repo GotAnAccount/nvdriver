@@ -86,12 +86,15 @@ def validate_guest_results(results, serial, iommu):
         if len(blocks) != 2:
             errors.append("expected two page batch benchmark blocks")
         for block in blocks:
-            pairs = re.findall(r"NV_RS_VM_PAGE_BATCH_PAIR (\{[^\n]*\})", block)
+            pairs = re.findall(r"\bNV_RS_VM_PAGE_BATCH_PAIR\b([^\r\n]*)", block)
             try:
+                if any(not row.startswith(" {") for row in pairs):
+                    raise ValueError("expected a page batch JSON object")
                 rows = [json.loads(row) for row in pairs]
                 expected = [(pages, pair) for pages in (16, 512) for pair in range(16)]
                 if (len(rows) != 32 or
-                    any(set(row) != {"pages", "pair", "maps", "scalar_ns", "batch_ns"}
+                    any(not isinstance(row, dict)
+                        or set(row) != {"pages", "pair", "maps", "scalar_ns", "batch_ns"}
                         or any(type(value) is not int for value in row.values())
                         or row["maps"] != 8 or min(row["scalar_ns"], row["batch_ns"]) <= 0
                         for row in rows) or
