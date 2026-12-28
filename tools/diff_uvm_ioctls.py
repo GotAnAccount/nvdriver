@@ -194,6 +194,8 @@ def check_rust(n5, n6, l6, profile: str) -> int:
         name = by_number[cmd]
         if params_of(name) in l6:
             errors.append(f"{name} {cmd:#x}: a 615 command without a route")
+    if not checked and not errors:
+        errors.append("no UVM route layouts checked")
     for e in errors:
         print("FAIL", e)
     print(f"{checked} routes checked against 615, {len(removed)} removed; {'OK' if not errors else 'FAILED'}")
