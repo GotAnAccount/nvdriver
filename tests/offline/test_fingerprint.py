@@ -320,6 +320,29 @@ class RateLimit(unittest.TestCase):
 
 
 class IssueDedupTests(unittest.TestCase):
+    def test_issue_lookup_uses_match_on_second_page(self):
+        repo = "example/project"
+        info = {"url": "https://example.invalid/runs/42", "headSha": "0123456789abcdef",
+                "jobs": [{"name": "build", "conclusion": "failure"}]}
+        marker = fp.fingerprint(LOG_A, ["build"])
+        issues = [{"number": n, "state": "open", "body": None,
+                   "createdAt": "2000-01-01T00:00:00Z"} for n in range(1, 101)]
+        issues.append({**issues[-1], "number": 101, "body": f"<!-- {fp.MARKER}: {marker} -->"})
+
+        def fake_gh(args):
+            if args[:2] == ["run", "view"]:
+                return LOG_A if "--log-failed" in args else json.dumps(info)
+            if args[0] == "api":
+                # gh emits the jq-selected issues as one stream across pages.
+                rows = issues if "--paginate" in args else issues[:100]
+                return "\n".join(map(json.dumps, rows))
+            return ""
+
+        with patch.object(fp, "_gh", side_effect=fake_gh) as gh:
+            self.assertEqual(fp.run(repo, 42, False), 0)
+            writes = [call.args[0][:3] for call in gh.call_args_list if call.args[0][0] == "issue"]
+            self.assertEqual(writes, [["issue", "comment", "101"]])
+
     def test_issue_lookup_error_aborts_reporting(self):
         repo = "example/project"
         info = {"url": "https://example.invalid/runs/42", "headSha": "0123456789abcdef",
