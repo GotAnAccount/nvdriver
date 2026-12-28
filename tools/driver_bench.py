@@ -1490,7 +1490,7 @@ def metric_comparison(a, b, min_effect, context=None):
         aa, bb = left["stats"], right["stats"]
         delta = bb["median"] - aa["median"]
         spread = max(aa["p95"] - aa["median"], bb["p95"] - bb["median"])
-        ratio = bb["median"] / aa["median"]
+        ratio = number(bb["median"] / aa["median"], f"{name} ratio")
         if name in failed_metrics or left["status"] != "ok" or right["status"] != "ok":
             verdict = "partial"
         elif ((0.5 <= ratio <= 2 and abs(delta) <= spread) or
