@@ -36,10 +36,14 @@ try:
   row=next(r for r in rows if r['name']==name);address='ram:0x'+row['mapped_entry'];evidence=tool('read_function_instructions',{'procedure':address},OUT/(name+'.rea.json'))
   records.append({'name':name,'address':address,'evidence_id':evidence.get('evidence_id'),'file':str(OUT/(name+'.rea.json'))})
   print(name,evidence.get('evidence_id'),flush=True)
- (OUT/'index.json').write_text(json.dumps(records,indent=2)+'\n')
  tool('close_binary',{},OUT/'rea-close-binary.json');tool('reset_investigation',{'save_path':str(OUT/('rea-evidence-bundle-'+str(time.time_ns())+'.json'))},OUT/'rea-reset.json')
 finally:
  p.stdin.close()
  try:p.wait(timeout=10)
  except subprocess.TimeoutExpired:p.terminate();p.wait(timeout=10)
  log.close()
+if __package__:
+    from ._gpu_bar1_engine_oracle_check import atomic_write_text
+else:
+    from _gpu_bar1_engine_oracle_check import atomic_write_text
+atomic_write_text(OUT/'index.json',json.dumps(records,indent=2)+'\n')
