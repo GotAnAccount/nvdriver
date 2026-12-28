@@ -30,6 +30,10 @@ if __name__ == "__main__":
     p.add_argument("--rounds",type=int,default=100)
     p.add_argument("--output",type=Path,required=True)
     a=p.parse_args()
+    try:
+        paired = plan(a.seed,a.pairs,a.rounds)
+    except ValueError as exc:
+        p.error(str(exc))
     with a.output.open("x") as f:
-        json.dump(plan(a.seed,a.pairs,a.rounds),f,indent=2)
+        json.dump(paired,f,indent=2)
         f.write("\n")
