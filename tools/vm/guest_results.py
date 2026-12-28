@@ -71,9 +71,9 @@ def validate_guest_results(results, serial, iommu):
             errors.append(f"result {index}: invalid GPU parity claim")
         if not _exact_int(result, "dma_roundtrip_bytes", 64):
             errors.append(f"result {index}: missing DMA round trip")
-    capabilities = re.findall(r"NV_RS_VM_PAGE_BATCH_CAPABILITY ([01])(?:\s|$)", serial)
-    user_modes = re.findall(r"NV_RS_VM_PAGE_BATCH_USER_MODE ([01])(?:\s|$)", serial)
-    if (len(capabilities) != 2 or len(set(capabilities)) != 1 or
+    capabilities = [value.strip() for value in re.findall(r"\bNV_RS_VM_PAGE_BATCH_CAPABILITY\b([^\r\n]*)", serial)]
+    user_modes = [value.strip() for value in re.findall(r"\bNV_RS_VM_PAGE_BATCH_USER_MODE\b([^\r\n]*)", serial)]
+    if (capabilities not in (["0", "0"], ["1", "1"]) or
             user_modes != capabilities):
         errors.append("missing or inconsistent page batch capability evidence")
     batch_enabled = capabilities == ["1", "1"]
