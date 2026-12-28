@@ -163,6 +163,20 @@ class DriverBenchTest(unittest.TestCase):
         self.assertIn("1 better / 0 worse / 0 within noise / 0 unavailable", result.stdout)
         self.assertNotIn("different workloads", result.stdout)
 
+    def test_compare_cli_identifies_capture_with_unsupported_schema(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            baseline, candidate = (Path(tmp) / name for name in ("stock.json", "nvdriver.json"))
+            valid = capture("nvidia", {"init_us": samples([10] * 5)})
+            for invalid in (baseline, candidate):
+                with self.subTest(invalid=invalid):
+                    for path in (baseline, candidate):
+                        report = {**valid, "schema": 2} if path == invalid else valid
+                        path.write_text(json.dumps(report))
+                    with redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr:
+                        self.assertEqual(bench.main(["compare", str(baseline), str(candidate)]), 1)
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertIn(f"{invalid}: unsupported driver benchmark schema", stderr.getvalue())
+
     def test_compare_rejects_different_pci_device_ids(self):
         measurements = {"init_us": samples([10] * 5)}
         left = capture("nvidia", measurements)

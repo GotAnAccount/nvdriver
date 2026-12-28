@@ -1629,6 +1629,15 @@ def compare(a, b, min_effect=DEFAULT_MIN_EFFECT):
     return render_tables(a, b, min_effect)
 
 
+def read_compare_capture(path):
+    try:
+        report = loads(path.read_text())
+        validate(report)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    return report
+
+
 def sharing_header(runs):
     lines = []
     for index, run in enumerate(runs):
@@ -1907,7 +1916,9 @@ def main(argv=None):
             print("Reload plan checked. PCI bindings and active references are checked separately at unload.")
             return 0
         if args.mode == "compare":
-            print(compare(loads(args.a.read_text()), loads(args.b.read_text()), args.min_effect), end="")
+            baseline = read_compare_capture(args.a)
+            candidate = read_compare_capture(args.b)
+            print(render_tables(baseline, candidate, args.min_effect), end="")
             return 0
         if args.mode == "report":
             write_sharing_report(args)
