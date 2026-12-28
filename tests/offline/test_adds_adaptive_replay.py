@@ -79,6 +79,11 @@ class CostTests(unittest.TestCase):
 
 
 class ReportTests(unittest.TestCase):
+    def test_unused_shape_cannot_establish_holdout_separation(self):
+        extra = calibration(shape=TINY).split("\n", 1)[1]
+        with self.assertRaisesRegex(ValueError, "separate calibration"):
+            ar.report(calibration(), calibration() + extra, {"t": [ar.Epoch(BIG, 1, 0)]})
+
     def test_same_measurements_are_not_a_holdout(self):
         with self.assertRaisesRegex(ValueError, "separate calibration"):
             ar.report(calibration(), calibration() + "\n", {"t": [ar.Epoch(BIG, 1, 0)]})

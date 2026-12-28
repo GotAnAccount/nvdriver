@@ -72,16 +72,17 @@ def load_calibration(text):
 
 
 def epoch_costs(costs, trace, i):
-    """(scan, index, build) for epoch i.
+    """(scan, index, build, activation) for epoch i.
 
     An index held across a shape change pays for construction again.
     """
     epoch = trace[i]
     c = costs[epoch.shape]
     index = epoch.queries * c.lookup + epoch.churn * c.churn
+    activation = index + c.build
     if i and trace[i - 1].shape != epoch.shape:
-        index += c.build
-    return epoch.queries * c.scan, index, c.build
+        index = activation
+    return epoch.queries * c.scan, index, c.build, activation
 
 
 def select(costs, trace):
@@ -91,7 +92,7 @@ def select(costs, trace):
     choices = []
     for i in range(len(trace)):
         choices.append(indexed)
-        scan, index, build = epoch_costs(costs, trace, i)
+        scan, index, build, _ = epoch_costs(costs, trace, i)
         regret = max(0.0, regret + (index - scan if indexed else scan - index))
         if regret > build:
             indexed = not indexed
@@ -103,15 +104,13 @@ def replay(costs, trace, choices):
     total = 0.0
     held = False
     for i, indexed in enumerate(choices):
-        scan, index, build = epoch_costs(costs, trace, i)
+        scan, index, _, activation = epoch_costs(costs, trace, i)
         if not indexed:
             total += scan
         elif held:
             total += index
         else:
-            # Activation builds once, for the current shape.
-            changed = i and trace[i - 1].shape != trace[i].shape
-            total += index if changed else index + build
+            total += activation
         held = indexed
     return total
 
@@ -120,9 +119,8 @@ def oracle(costs, trace):
     """Cheapest choice sequence with full knowledge of the trace: a bound."""
     scanning, holding = 0.0, math.inf
     for i in range(len(trace)):
-        scan, index, build = epoch_costs(costs, trace, i)
-        changed = i and trace[i - 1].shape != trace[i].shape
-        activate = scanning + (index if changed else index + build)
+        scan, index, _, activation = epoch_costs(costs, trace, i)
+        activate = scanning + activation
         scanning, holding = min(scanning, holding) + scan, min(holding + index, activate)
     return min(scanning, holding)
 
@@ -192,8 +190,9 @@ def report(training_text, holdout_text, traces, decision_ns=DECISION_NS):
     require(math.isfinite(decision_ns) and decision_ns >= 0, "invalid decision cost")
     require(traces, "no traces to evaluate")
     training, holdout = load_calibration(training_text), load_calibration(holdout_text)
-    require(training != holdout, "holdout must be a separate calibration session")
     results = {name: evaluate(training, holdout, t, decision_ns) for name, t in traces.items()}
+    require(any(training[e.shape] != holdout[e.shape] for trace in traces.values() for e in trace),
+            "holdout must be a separate calibration session")
     return {
         "training_sha256": hashlib.sha256(training_text.encode()).hexdigest(),
         "holdout_sha256": hashlib.sha256(holdout_text.encode()).hexdigest(),
