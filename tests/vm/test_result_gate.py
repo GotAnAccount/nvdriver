@@ -11,18 +11,6 @@ from guest_results import GP100_CHECKS, validate_gp100_result, validate_guest_re
 
 
 class ResultGate(unittest.TestCase):
-    def test_batch_capability_rejects_an_extra_malformed_marker(self):
-        serial = (
-            "NV_RS_VM_PAGE_BATCH_CAPABILITY 0\r\n"
-            "NV_RS_VM_PAGE_BATCH_USER_MODE 0\r\n"
-        ) * 2
-        error = "missing or inconsistent page batch capability evidence"
-        self.assertNotIn(error, validate_guest_results([{}, {}], serial, False))
-        for marker in ("CAPABILITY", "USER_MODE"):
-            with self.subTest(marker=marker):
-                malformed = f"NV_RS_VM_PAGE_BATCH_{marker} 0x\r\n"
-                self.assertIn(error, validate_guest_results([{}, {}], serial + malformed, False))
-
     def test_incomplete_and_differently_typed_json_records_are_rejected(self):
         report = json.loads((ROOT / "reports/vm-adapter-validation.json").read_text(encoding="utf-8"))
         serial = (ROOT / "reports/vm-adapter-serial.log").read_text(encoding="utf-8")
@@ -115,6 +103,18 @@ class ResultGate(unittest.TestCase):
                 self.assertNotEqual(modified_serial, serial)
                 self.assertTrue(validate_guest_results(results, modified_serial, iommu))
             self.assertTrue(validate_guest_results(results[:1], serial, iommu))
+
+    def test_batch_capability_rejects_an_extra_malformed_marker(self):
+        serial = (
+            "NV_RS_VM_PAGE_BATCH_CAPABILITY 0\r\n"
+            "NV_RS_VM_PAGE_BATCH_USER_MODE 0\r\n"
+        ) * 2
+        error = "missing or inconsistent page batch capability evidence"
+        self.assertNotIn(error, validate_guest_results([{}, {}], serial, False))
+        for marker in ("CAPABILITY", "USER_MODE"):
+            with self.subTest(marker=marker):
+                malformed = f"NV_RS_VM_PAGE_BATCH_{marker} 0x\r\n"
+                self.assertIn(error, validate_guest_results([{}, {}], serial + malformed, False))
 
     def test_gp100_result_needs_every_assertion_and_a_clean_unload(self):
         for iommu, domain in ((False, "false"), (True, "true")):
