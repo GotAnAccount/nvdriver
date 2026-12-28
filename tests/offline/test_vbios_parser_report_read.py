@@ -1,6 +1,7 @@
 """Synthetic replay inputs only; no VBIOS parser process."""
 
 import contextlib
+import hashlib
 import io
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,6 +12,24 @@ from tools import vbios_corpus_check as corpus
 
 
 class ParserReportReadTests(unittest.TestCase):
+    def test_bad_second_replay_line_preserves_existing_report(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, replay, report = (root / name for name in ("source.bin", "replay.jsonl", "report.json"))
+            payload = b"synthetic"
+            source.write_bytes(payload)
+            key = hashlib.sha256(payload).hexdigest() + ".image"
+            replay.write_text(f'{{"key": "{key}", "dcb": {{"ok": false}}}}\n{{"key":\n')
+            existing = b'{"previous": true}\n'
+            report.write_bytes(existing)
+            stderr = io.StringIO()
+            with patch.object(corpus, "nvidia_image", return_value=(0, 0x174d)), \
+                    contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as exit_status:
+                corpus.main([str(source), "--checks", "ccb", "--parser-jsonl", str(replay), "--json", str(report)])
+            self.assertEqual(exit_status.exception.code, 2)
+            self.assertIn(f"{replay}:2:", stderr.getvalue())
+            self.assertEqual(report.read_bytes(), existing)
+
     def test_unreadable_replay_is_a_cli_error_without_a_report(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
