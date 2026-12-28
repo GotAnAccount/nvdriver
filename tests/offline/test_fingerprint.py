@@ -1,6 +1,7 @@
 import datetime
 import importlib.util
 import json
+import subprocess
 import time
 import unittest
 from pathlib import Path
@@ -319,6 +320,18 @@ class RateLimit(unittest.TestCase):
 
 
 class IssueDedupTests(unittest.TestCase):
+    def test_issue_lookup_error_aborts_reporting(self):
+        repo = "example/project"
+        info = {"url": "https://example.invalid/runs/42", "headSha": "0123456789abcdef",
+                "jobs": [{"name": "build", "conclusion": "failure"}]}
+        error = subprocess.CalledProcessError(1, ["gh", "api"], stderr="HTTP 503")
+        with patch.object(fp, "_gh", side_effect=[json.dumps(info), LOG_A, error, ""]) as gh:
+            with self.assertRaises(subprocess.CalledProcessError) as raised:
+                fp.run(repo, 42, False)
+            self.assertIs(raised.exception, error)
+            self.assertEqual(gh.call_count, 3)
+            self.assertEqual(gh.call_args.args[0][:2], ["api", "--paginate"])
+
     def test_existing_open_issue_is_only_commented_once(self):
         repo = "example/project"
         url = "https://example.invalid/runs/42"
