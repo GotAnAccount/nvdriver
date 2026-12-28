@@ -50,6 +50,8 @@ unsafe impl Heap for UvmHeap {
     }
     #[inline]
     unsafe fn free(pointer: *mut c_void) {
+        // SAFETY: Caller upholds `Heap::free` (`pointer` came from `UvmHeap::alloc` /
+        // `nv_rs_uvm_kvzalloc` and is not used again).
         unsafe { nv_rs_uvm_kvfree(pointer) }
     }
 }
@@ -212,6 +214,8 @@ impl<T, H: Heap> KernelVec<T, H> {
     /// Returns `false` if allocation fails or overflows.
     #[inline(never)]
     pub fn reserve_one(&mut self) -> bool {
+        #[cfg(test)]
+        test_oom::RESERVE_ONE_CALLS.with(|n| n.set(n.get() + 1));
         let Some(required) = self.len.checked_add(1) else {
             return false;
         };
@@ -245,10 +249,12 @@ impl<T, H: Heap> KernelVec<T, H> {
 
     #[inline(never)]
     fn push_slow(&mut self, value: T) -> Option<usize> {
-        if !self.reserve_one() {
+        // Large elements come here even with space. Keep their copy out
+        // of the caller and enter the growth path only for a full slab.
+        if self.len >= self.cap && !self.reserve_one() {
             return None;
         }
-        // SAFETY: `reserve_one` made room.
+        // SAFETY: len < cap on entry or reserve_one made room.
         Some(unsafe { self.append(value) })
     }
 
@@ -286,9 +292,17 @@ impl<T, H: Heap> KernelVec<T, H> {
 
     /// Appends a new element initialized in place on volatile-zeroed backing storage (no
     /// by-value stack copy, so large structs never lower to `memcpy`/`memset` in kernel objects).
+    ///
+    /// # Safety
+    /// `init` must leave a valid, initialized `T` in the passed `MaybeUninit<T>` slot before
+    /// returning (zero-initialization alone is only valid for types whose all-zero bit pattern is
+    /// a valid `T`).
     #[inline(never)]
     #[allow(dead_code)]
-    pub fn push_zeroed_with(&mut self, init: impl FnOnce(&mut MaybeUninit<T>)) -> Option<usize> {
+    pub unsafe fn push_zeroed_with(
+        &mut self,
+        init: impl FnOnce(&mut MaybeUninit<T>),
+    ) -> Option<usize> {
         if !self.reserve_one() {
             return None;
         }
@@ -398,16 +412,22 @@ impl<T, H: Heap> KernelVec<T, H> {
     #[inline(never)]
     pub fn retain_unordered(&mut self, mut keep: impl FnMut(&mut T) -> bool) {
         for i in (0..self.len).rev() {
+            // SAFETY: `i < self.len <= self.cap`, so `self.ptr.add(i)` is within the live allocation.
             let entry = unsafe { self.ptr.add(i) };
+            // SAFETY: `entry` points to an initialized element and `&mut self` guarantees exclusivity.
             if unsafe { keep(&mut *entry) } {
                 continue;
             }
             self.len -= 1;
+            // SAFETY: `self.len` was just decremented from `<= self.cap`, so this slot is in bounds.
             let removed = unsafe { self.ptr.add(self.len) };
             if entry != removed {
                 let entry = entry.cast::<MaybeUninit<u8>>();
                 let removed = removed.cast::<MaybeUninit<u8>>();
                 for byte in 0..mem::size_of::<T>() {
+                    // SAFETY: `entry` and `removed` are distinct initialized `T` slots inside
+                    // `self.ptr[..self.cap]`; swapping `MaybeUninit<u8>` bytes preserves validity,
+                    // padding, and pointer provenance while avoiding `memcpy`/`memmove`.
                     unsafe {
                         let saved = ptr::read_volatile(entry.add(byte));
                         ptr::write_volatile(entry.add(byte), ptr::read_volatile(removed.add(byte)));
@@ -415,6 +435,8 @@ impl<T, H: Heap> KernelVec<T, H> {
                     }
                 }
             }
+            // SAFETY: `removed` holds the evicted initialized element (either originally at the
+            // tail or swapped there from `entry`), and `self.len` was already decremented.
             unsafe { ptr::drop_in_place(removed) };
         }
     }
@@ -493,6 +515,8 @@ impl<T, H: Heap> AutoKernelVec<T, H> {
     pub fn clear(&mut self) {
         let len = mem::take(&mut self.0.len);
         if len != 0 && mem::needs_drop::<T>() {
+            // SAFETY: `len != 0` guarantees `self.0.ptr` is non-null and holds `len` initialized
+            // elements; `self.0.len` was already zeroed above so elements are dropped at most once.
             unsafe { ptr::drop_in_place(ptr::slice_from_raw_parts_mut(self.0.ptr, len)) };
         }
     }
@@ -537,6 +561,7 @@ pub(crate) mod test_oom {
         static ALLOC_COUNT: Cell<usize> = const { Cell::new(0) };
         static FREE_COUNT: Cell<usize> = const { Cell::new(0) };
         static ALLOC_ATTEMPTS: Cell<usize> = const { Cell::new(0) };
+        pub(crate) static RESERVE_ONE_CALLS: Cell<usize> = const { Cell::new(0) };
     }
 
     pub(crate) fn reset_attempts() {

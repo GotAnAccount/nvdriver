@@ -70,7 +70,7 @@ class InstallPreGspFirmware(unittest.TestCase):
             "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
             "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
         ]
-        probe = subprocess.run([*cls.sandbox, "/usr/bin/true"], capture_output=True, timeout=15)
+        probe = subprocess.run([*cls.sandbox, "/usr/bin/true"], check=False, capture_output=True, timeout=15)
         if probe.returncode:
             raise unittest.SkipTest("requires unprivileged user namespaces")
 
@@ -144,7 +144,7 @@ for name in {PACKS!r} if family == "all" else (f"{{family}}.fw",):
                 "--setenv", "NVDRIVER_POLICY_LOCK", "/work/policy.lock",
                 *options,
                 "/bin/bash", "/work/install.sh",
-            ], capture_output=True, text=True, timeout=15)
+            ], check=False, capture_output=True, text=True, timeout=15)
             if replace_before_copy:
                 self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
                 self.assertNotIn("== unload ==", proc.stdout)
