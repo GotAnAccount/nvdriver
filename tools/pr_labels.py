@@ -190,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
                          f"repos/{a.repo}/issues/{pr}/labels/{quote(name, safe='')}"])
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired,
                 IncompleteFileList, MissingLabels) as e:
-            print(f"#{pr} failed: {getattr(e, 'stderr', e)}", file=sys.stderr)
+            print(f"#{pr} failed: {getattr(e, 'stderr', None) or e}", file=sys.stderr)
             rc = 1
     return rc
 
