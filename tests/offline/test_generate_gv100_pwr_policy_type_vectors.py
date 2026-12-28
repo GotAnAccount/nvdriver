@@ -20,7 +20,9 @@ SPEC.loader.exec_module(generator)
 
 class PowerPolicyVectorCheckTest(unittest.TestCase):
     def setUp(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         self.original = root / "synthetic-object"
         self.original.touch()
         self.output = root / "synthetic-vectors.txt"
@@ -28,17 +30,17 @@ class PowerPolicyVectorCheckTest(unittest.TestCase):
         self.parsed = object()
         elf = MagicMock(elfclass=64)
         elf.__getitem__.side_effect = {"e_machine": "EM_X86_64"}.__getitem__
-        self.enterContext(patch.dict(sys.modules, {
+        stack.enter_context(patch.dict(sys.modules, {
             "elftools.elf.elffile": SimpleNamespace(ELFFile=lambda _: elf),
         }))
-        self.enterContext(patch.multiple(generator, ROOT=root, OUT=self.output))
-        self.enterContext(patch.object(generator, "resolve_580_binary", return_value=self.original))
-        self.enterContext(patch.object(generator, "verify_580_binary"))
-        self.enterContext(patch.object(generator, "require_unicorn"))
-        self.enterContext(patch.object(generator, "load_relocated_rm_object", return_value=self.parsed))
-        self.run_case = self.enterContext(patch.object(generator, "run_case", side_effect=self.cases))
-        self.stdout = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
-        self.stderr = self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+        stack.enter_context(patch.multiple(generator, ROOT=root, OUT=self.output))
+        stack.enter_context(patch.object(generator, "resolve_580_binary", return_value=self.original))
+        stack.enter_context(patch.object(generator, "verify_580_binary"))
+        stack.enter_context(patch.object(generator, "require_unicorn"))
+        stack.enter_context(patch.object(generator, "load_relocated_rm_object", return_value=self.parsed))
+        self.run_case = stack.enter_context(patch.object(generator, "run_case", side_effect=self.cases))
+        self.stdout = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+        self.stderr = stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
 
     def test_check_skip_returns_two_and_preserves_output(self):
         self.original.unlink()
