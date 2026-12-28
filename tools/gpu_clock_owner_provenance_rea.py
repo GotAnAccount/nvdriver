@@ -39,4 +39,5 @@ finally:
  try:p.wait(timeout=10)
  except subprocess.TimeoutExpired:p.terminate();p.wait(timeout=10)
  log.close()
-(OUT/'index.json').write_text(json.dumps(records,indent=2)+'\n')
+from _gpu_bar1_engine_oracle_check import atomic_write_text
+atomic_write_text(OUT/'index.json',json.dumps(records,indent=2)+'\n')

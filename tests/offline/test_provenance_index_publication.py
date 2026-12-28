@@ -3,11 +3,41 @@ from contextlib import redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
+import os
+import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import _gpu_bar1_engine_oracle_check as writer
+
 
 class ProvenanceIndexTests(unittest.TestCase):
+    def test_partial_write_preserves_previous_index(self):
+        with TemporaryDirectory() as tmp:
+            index = Path(tmp) / "index.json"
+            previous = b'[{"previous":true}]\n'
+            index.write_bytes(previous)
+            fdopen = os.fdopen
+
+            def failing_fdopen(*args):
+                stream = fdopen(*args)
+                write = stream.write
+
+                def interrupted(text):
+                    write(text[:3])
+                    raise OSError("synthetic write interruption")
+
+                stream.write = interrupted
+                return stream
+
+            with patch.object(writer.os, "fdopen", side_effect=failing_fdopen):
+                with self.assertRaisesRegex(OSError, "synthetic write interruption"):
+                    writer.atomic_write_text(index, '[{"new":true}]\n')
+            self.assertEqual(index.read_bytes(), previous)
+            self.assertEqual(list(Path(tmp).iterdir()), [index])
+
     def test_index_is_published_only_after_successful_capture(self):
         root = Path(__file__).resolve().parents[2]
         for name in ("gpu_clock_owner_provenance_rea.py", "timer-timeout-provenance-rea.py"):
@@ -51,6 +81,7 @@ class ProvenanceIndexTests(unittest.TestCase):
                         patch.object(Path, "read_text", return_value=config),
                         patch.object(Path, "open", side_effect=[StringIO(), rows]),
                         patch.object(Path, "write_text", autospec=True, side_effect=write),
+                        patch.object(writer, "atomic_write_text", side_effect=write),
                         patch("subprocess.Popen", return_value=process),
                         redirect_stdout(StringIO()),
                     ):
