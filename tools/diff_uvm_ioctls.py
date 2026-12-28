@@ -115,6 +115,9 @@ def collect(root: Path, tmp: Path, tag: str):
         if number in by_number:
             raise SystemExit(f"{tag}: {by_number[number]} and {name} are both ioctl {int(number):#x}")
         by_number[number] = name
+    unexpected = sorted(numbers.keys() - ioctls.keys())
+    if unexpected:
+        raise SystemExit(f"{tag}: unexpected ioctl probe results: {', '.join(unexpected)}")
     cmd = ["gdb", "-batch", "-nx"]
     for t in types:
         cmd += ["-ex", f"echo @@{t}\\n", "-ex", f"ptype /o {t}"]
