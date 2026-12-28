@@ -1706,8 +1706,8 @@ def rpc_items(version: str, base: str) -> list:
             items.append(item("rpc", f"rpc:{kind}:{name}", f"`NV_VGPU_MSG_{kind[:-1].upper()}_{name}` {what}"
                               + (" (nvidia_rs sends it with a fixed number: port it)" if sent else ""), sent,
                               evidence={"base": [base, a.get(name)], "release": [version, b.get(name)]}))
-    od = {d["event"]: d for d in old["dispatch"]}
-    nd = {d["event"]: d for d in new["dispatch"]}
+    od = {d["event"]: {"body_sha256": None, **d} for d in old["dispatch"]}
+    nd = {d["event"]: {"body_sha256": None, **d} for d in new["dispatch"]}
 
     def structure(rpc, d):
         # the layout of the structure the handler reads: a decision on the handler is bound to it as well, and a
@@ -1725,10 +1725,16 @@ def rpc_items(version: str, base: str) -> list:
                               False, evidence=evidence))
             continue
         known = handled is None or name in handled
+        old_digest = a["body_sha256"] if a else None
+        new_digest = b["body_sha256"]
         what = ("newly dispatched" if a is None else
-                f"handler `{b['handler']}` body changed" if a["body_sha256"] != b["body_sha256"] else
+                f"handler `{a['handler']}` removed; event remains listed" if a["handler"] and not b["handler"] else
+                f"handler `{b['handler']}` added to existing event" if b["handler"] and not a["handler"] else
                 f"handler or structure changed ({a['handler']}/{a['structure']} -> {b['handler']}/{b['structure']})"
-                if a != b else f"structure `{b['structure']}` layout changed")
+                if (a["handler"], a["structure"]) != (b["handler"], b["structure"]) else
+                f"handler `{b['handler']}` body changed" if old_digest and new_digest and old_digest != new_digest else
+                f"structure `{b['structure']}` layout changed" if la != lb else
+                f"handler `{b['handler']}` body comparison unavailable (missing digest)")
         note = "" if known else " (not in gsp_event::HANDLED: port it)"
         items.append(item("rpc", f"rpc:dispatch:{name}", f"`{name}`: {what}{note}", True, evidence=evidence))
     for name, fields in sorted(required.items()):
