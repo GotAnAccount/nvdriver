@@ -246,6 +246,9 @@ def profile_oracle_script(script_path: Path, *, symbols: list[str] | None = None
         "functions_profiled": len(reports),
         "functions": reports,
     }
+    missing = sorted(set(target_syms).difference(disasm))
+    if missing:
+        report["error"] = f"no disassembly for coverage targets: {', '.join(missing)}"
     if exit_code != 0:
         report["exit_code"] = exit_code
     return report
