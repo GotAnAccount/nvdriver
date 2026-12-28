@@ -9,8 +9,10 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT)]
 import _gpu_bar1_engine_oracle_check as writer
+import tools._gpu_bar1_engine_oracle_check as package_writer
 
 
 class ProvenanceIndexTests(unittest.TestCase):
@@ -48,8 +50,8 @@ class ProvenanceIndexTests(unittest.TestCase):
                          and any(isinstance(target, ast.Name) and target.id == "names"
                                  for target in node.targets))
             code = compile(tree, str(source), "exec")
-            for failure in ("read", "reset", None):
-                with self.subTest(script=name, failure=failure):
+            for package, failure in (("", "read"), ("", "reset"), ("", None), ("tools", None)):
+                with self.subTest(script=name, package=package, failure=failure):
                     process = Mock()
                     replies = [{"result": {}}, {"result": {"structuredContent": {}}}]
                     replies.extend(
@@ -81,14 +83,21 @@ class ProvenanceIndexTests(unittest.TestCase):
                         patch.object(Path, "read_text", return_value=config),
                         patch.object(Path, "open", side_effect=[StringIO(), rows]),
                         patch.object(Path, "write_text", autospec=True, side_effect=write),
-                        patch.object(writer, "atomic_write_text", side_effect=write),
+                        patch.object(package_writer if package else writer, "atomic_write_text", side_effect=write),
                         patch("subprocess.Popen", return_value=process),
+                        patch.object(sys, "argv", [str(source), "--foreign-option"] if package else [str(source)]),
+                        patch.object(sys, "path", [p for p in sys.path if not package or p != str(ROOT / "tools")]),
                         redirect_stdout(StringIO()),
                     ):
                         if failure:
                             with self.assertRaisesRegex(RuntimeError, "synthetic capture failure"):
-                                exec(code, {"__name__": "__main__"})
+                                exec(code, {"__name__": "__main__", "__package__": package})
                             self.assertEqual(files["index.json"], previous_index)
                         else:
-                            exec(code, {"__name__": "__main__"})
-                            self.assertEqual([row["name"] for row in json.loads(files["index.json"])], names)
+                            exec(code, {"__name__": "synthetic_capture" if package else "__main__",
+                                        "__package__": package})
+                            output = source.parent.parent / "reports" / name.removesuffix(".py").replace("_", "-")
+                            expected = [{"name": symbol, "address": "ram:0x10", "evidence_id": symbol,
+                                         "file": f"/home/geodd/nvidia-driver-rs/reports/{output.name}/{symbol}.rea.json"}
+                                        for symbol in names]
+                            self.assertEqual(files["index.json"], json.dumps(expected, indent=2) + "\n")
