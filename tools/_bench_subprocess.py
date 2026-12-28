@@ -61,7 +61,7 @@ def _terminate_process_group(proc):
             )
 
 
-def _wait_and_drain_unreaped(proc, cmd, timeout):
+def _wait_and_drain_unreaped(proc, cmd, timeout, captured):
     deadline = None if timeout is None else time.monotonic() + timeout
     with selectors.DefaultSelector() as sel:
         if proc.stdout is not None:
@@ -84,7 +84,9 @@ def _wait_and_drain_unreaped(proc, cmd, timeout):
                     continue
                 except OSError:
                     data = b""
-                if not data:
+                if data:
+                    captured[key.data].extend(data)
+                else:
                     sel.unregister(key.fileobj)
                     key.fileobj.close()
     if deadline is None:
@@ -97,7 +99,7 @@ def _wait_and_drain_unreaped(proc, cmd, timeout):
 
 
 def run_in_process_group(cmd, *, timeout=COMPILE_TIMEOUT, cwd=None, stdout=None, stderr=None):
-    """Run a subprocess in its own process group and kill the group on timeout or interrupt."""
+    """Run a process group, preserving piped diagnostics as UTF-8 text on failure."""
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,
@@ -105,12 +107,25 @@ def run_in_process_group(cmd, *, timeout=COMPILE_TIMEOUT, cwd=None, stdout=None,
         stderr=stderr,
         start_new_session=True,
     )
+    captured = {
+        name: bytearray()
+        for name in ("stdout", "stderr")
+        if getattr(proc, name) is not None
+    }
+
+    def text(name):
+        data = captured.get(name)
+        return None if data is None else data.decode("utf-8", errors="replace")
+
     try:
-        _wait_and_drain_unreaped(proc, cmd, timeout)
-    except BaseException:
+        _wait_and_drain_unreaped(proc, cmd, timeout, captured)
+    except BaseException as exc:
         _terminate_process_group(proc)
+        if isinstance(exc, subprocess.TimeoutExpired):
+            exc.output = text("stdout")
+            exc.stderr = text("stderr")
         raise
     _close_streams(proc)
     proc.wait()
     if proc.returncode != 0:
-        raise subprocess.CalledProcessError(proc.returncode, cmd)
+        raise subprocess.CalledProcessError(proc.returncode, cmd, output=text("stdout"), stderr=text("stderr"))
