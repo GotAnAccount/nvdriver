@@ -26,7 +26,9 @@ that need separate evidence and review. No hardware manifest is activated
 from these records.
 
 Retain the raw kernel log for a single module lifetime, including the begin
-records. Run:
+records. Use plain `dmesg` output or `dmesg -t` output without timestamps.
+Provenance records must start the kernel message, immediately after any
+numeric `dmesg` timestamp. Run:
 
 ```sh
 python3 tools/parse_startup_provenance.py captured-kernel.log > observations.json
