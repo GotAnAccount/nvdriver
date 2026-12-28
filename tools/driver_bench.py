@@ -131,8 +131,14 @@ AGENT_HELP = ("Running this as an AI agent? Read `driver_bench.py --list --json`
               "without their consent.")
 
 
-def test_list():
-    return "\n".join(f"  {name:<18} {description}" for name, description in TEST_HELP.items())
+def test_list(include_metrics=False):
+    lines = []
+    for name, description in TEST_HELP.items():
+        lines.append(f"  {name:<18} {description}")
+        if include_metrics:
+            for metric in catalogue_metrics(name):
+                lines.append(f"    {metric['name']} ({metric['unit']}, {metric['direction']})")
+    return "\n".join(lines)
 
 
 def llm_case(case):
@@ -167,6 +173,7 @@ def test_catalogue():
             "typical_seconds": 300 if name == "llm" else 10 if name == "module" else 5,
             "ask_user": questions.get(name, ""),
             "extra_opt_ins": extra_opt_ins.get(name, []),
+            "metrics": catalogue_metrics(name),
         }
         for name, description in TEST_HELP.items()
     ]
@@ -216,6 +223,16 @@ def metric_units(name):
     if name.endswith("_pages_per_s"):
         return "pages/s", "higher"
     return "us", "lower"
+
+
+def catalogue_metrics(name):
+    cases = GROUPS["LLM"] if name == "llm" else (name,)
+    metrics = []
+    for case in cases:
+        for metric in metric_names(case):
+            unit, direction = metric_units(metric)
+            metrics.append({"name": metric, "unit": unit, "direction": direction})
+    return metrics
 
 
 def stats(values):
@@ -1890,7 +1907,7 @@ def main(argv=None):
 
     args = parse_args(argv)
     if args.list:
-        print(json.dumps(test_catalogue(), indent=2) if args.json else test_list())
+        print(json.dumps(test_catalogue(), indent=2) if args.json else test_list(include_metrics=True))
         return 0
     try:
         if args.mode == "check-module":

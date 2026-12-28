@@ -322,6 +322,34 @@ class DriverBenchTest(unittest.TestCase):
             self.assertIn("--pci-bdf only labels", by_name["module"]["ask_user"])
             self.assertIn("previously unbound", by_name["module"]["ask_user"])
 
+    def test_catalogue_metric_declarations(self):
+        names = {
+            case: [f"{case}_{name}" if case.startswith("vram_") else name for name in declared]
+            for case, (_, _, declared) in bench.CASES.items()
+        }
+        names.update({case: [f"{case}_wall_us"] for case in bench.TOOLS})
+        names["module"] = list(bench.MODULE_METRICS)
+        names["llm"] = [
+            f"llm_{backend}_{name}" for backend in ("cuda", "vulkan") for name in bench.llm.METRICS
+            if backend == "cuda" or name != "cuda_model_mib"
+        ]
+        units = {"us": ("us", "lower"), "s": ("pages/s", "higher"),
+                 "gbps": ("GB/s", "higher"), "tps": ("tokens/s", "higher"),
+                 "ms": ("ms", "lower"), "mib": ("MiB", "lower")}
+        expected = {}
+        for case, metrics in names.items():
+            expected[case] = []
+            for name in metrics:
+                unit, direction = units[name.rsplit("_", 1)[1]]
+                expected[case].append({"name": name, "unit": unit, "direction": direction})
+        self.assertEqual({row["name"]: row["metrics"] for row in bench.test_catalogue()}, expected)
+        lines = iter(bench.test_list(include_metrics=True).splitlines())
+        for case, description in bench.TEST_HELP.items():
+            self.assertEqual(next(lines).split(maxsplit=1), [case, description])
+            for metric in expected[case]:
+                self.assertEqual(next(lines), f"    {metric['name']} ({metric['unit']}, {metric['direction']})")
+        self.assertIsNone(next(lines, None))
+
     def test_noninteractive_capture_never_prompts(self):
         result = capture("nvidia", {"init_us": samples([100] * 5)})
         result["interrupted"] = False
