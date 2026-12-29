@@ -94,9 +94,11 @@ The report includes boots with an external 32 GiB-per-card BAR1 resize and runs 
   [#1818](https://github.com/nvdriver/nvdriver/pull/1818) stack adds Turing GMCAPI profiles. On that stack,
   `ga10x_gsp=1 ga10x_gsp_rm=620.73.04` with the 620.73.04 Turing firmware and its bundled 580.196.07 booters
   completed first open on a Quadro RTX 6000 (TU102) in a VFIO guest (GSP-RM 620.73.04 up, 24 GiB and
-  256 MiB BAR1 visible, BAR1 identity check pass, clean unbind/rmmod). 620.73.04 userspace (`nvidia-smi -L`,
-  CUDA, telemetry), unload/reload and soak were not yet tested, so treat Turing 620 as unvalidated until the
-  stack lands and those runs are recorded.
+  256 MiB BAR1 visible, BAR1 identity check pass, clean unbind/rmmod). That first-open run did not
+  validate 620.73.04 userspace, reload cycles or soak behavior. Separately, [#2272](https://github.com/nvdriver/nvdriver/issues/2272)
+  reports a December 25 RTX 2080 run with #1818 rebased onto that day's `master` and 620.73.04
+  userspace. CUDA, unified memory and clean unload passed with both 580.178.04 and 620.73.04
+  firmware. Display was not tested in that run, and the result does not apply to unpatched `master`.
 - **Pass-through guests:** `gsp_passthru` / `gsp_primary` are auto-detected by default; VFIO guests need no
   special value.
 
@@ -515,8 +517,9 @@ reaches P8, look at the GSP-RM boot parameters and the forwarded perf/power cont
   `580.196.07` with `driver_version=580.196.07`). The old `ga10x_gsp=0 gsp_abi=620` arm fails first open
   with `ETIMEDOUT` on TU102, and `ga10x_gsp_rm` profiles are AD10x-only on `master`. The unmerged upstream
   #1818 GMCAPI stack boots GSP-RM 620.73.04 on TU102 through `ga10x_gsp=1 ga10x_gsp_rm=620.73.04` with
-  580.196.07 booters (Section 2); full 620.73.04 userspace, CUDA, telemetry, reload and soak validation is
-  still pending, so do not treat 620 on Turing as supported.
+  580.196.07 booters. See [Section 2](#2-how-turing-boots-on-nvdriver) for the separate
+  RTX 2080 CUDA and Unified Memory results with 620.73.04 userspace on that stack.
+  Those results do not establish support on unpatched `master` or complete validation of the stack.
 - **Managed allocations above 256 MiB:** on the tree used for the CUDA matrix run, a single
   `cuMemAllocManaged` request of 256 MiB + 4 KiB, 512 MiB, 1 GiB or 4 GiB returned CUDA error 999 with
   `rt UVM mmap ... rc=-12`, while 64/256 MiB succeeded. Current `master` removes that per-request cap and
