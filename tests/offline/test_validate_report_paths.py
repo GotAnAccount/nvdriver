@@ -34,7 +34,7 @@ run_warn_step scan CLEAN probe
             self.assertEqual(result.stdout.splitlines(), [
                 "FAIL demo (see step logs/demo.log)",
                 "step status: 9",
-                "WARN scan: synthetic diagnostic with spaces (see step logs/scan.log)",
+                "WARN scan: exited with status 9 (see step logs/scan.log)",
             ])
             for name in ("demo", "scan"):
                 self.assertEqual((logs / f"{name}.log").read_text(),
