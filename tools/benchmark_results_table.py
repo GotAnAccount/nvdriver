@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 import driver_bench as bench
 from driver_bench_llm import DISCLAIMER
-from driver_bench_share import architecture
+from driver_bench_share import architecture, match
 from evidence_json import loads
 
 ROOT = Path(__file__).resolve().parents[1] / "benchmarks" / "results"
@@ -90,7 +90,10 @@ def render(root, bundles=None):
                 driver = run["driver"]
                 tag = ("A", "B")[index] if counts is not None else "single"
                 label = " ".join(str(driver[key]) for key in ("module", "nvrm_version") if driver[key])
-                cells = [bench.escape_md(driver["device_name"] or "unknown"),
+                gpu = driver["device_name"] or "unknown"
+                if device_id := match(driver.get("pci_device_id"), r"[0-9a-fA-F]{4}:[0-9a-fA-F]{4}"):
+                    gpu += f" ({device_id})"
+                cells = [bench.escape_md(gpu),
                          architecture(driver), bench.escape_md(label or "unknown")]
                 for name in HEADLINES.values():
                     entry = run["metrics"].get(name, {})
@@ -221,7 +224,17 @@ def render_combined(bundles):
         if versions_differ(stock, candidate):
             note = f"{model}: " + VERSION_NOTE.replace("A and B", "stock and nvidia_rs")
             marker = f" <sup>[{notes.setdefault(note, len(notes) + 1)}]</sup>"
-        headings.append(f'<th colspan="3"><a href="{quote(path.as_posix())}">{escape(model)} ({arch})</a>{marker}</th>')
+        stock_id, candidate_id = (
+            match(run["driver"].get("pci_device_id"), r"[0-9a-fA-F]{4}:[0-9a-fA-F]{4}")
+            for run in (stock, candidate)
+        )
+        identity = ""
+        if stock_id and stock_id == candidate_id:
+            identity = f" ({stock_id})"
+        elif stock_id or candidate_id:
+            identity = f" (stock: {stock_id or 'unknown'}, nvidia_rs: {candidate_id or 'unknown'})"
+        headings.append(f'<th colspan="3"><a href="{quote(path.as_posix())}">'
+                        f'{escape(model)}{identity} ({arch})</a>{marker}</th>')
     lines[header:header] = headings
     if notes:
         lines.extend(("", "## Notes", ""))
