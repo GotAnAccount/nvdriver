@@ -181,8 +181,18 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--limit must be nonnegative")
     try:
         return run(a.repo, a.days, a.limit, dry=os.environ.get("DRY") == "1")
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+    except subprocess.CalledProcessError as e:
         print(f"failed: {getattr(e, 'stderr', e)}", file=sys.stderr)
+        return 1
+    except subprocess.TimeoutExpired as e:
+        # Keep this local: the Draft Nudge workflow checks out only this script.
+        detail = e.stderr
+        if isinstance(detail, bytes):
+            detail = detail.decode("utf-8", errors="replace")
+        message = f"GitHub API command timed out after {e.timeout} seconds"
+        if detail:
+            message += f": {detail.rstrip()}"
+        print(f"failed: {message}", file=sys.stderr)
         return 1
 
 
