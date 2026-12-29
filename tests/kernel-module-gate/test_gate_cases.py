@@ -714,4 +714,4 @@ if __name__ == "__main__":
     print(json.dumps({"kernel_module_gate_cases_passed": len(CASES_RUN), "cases": CASES_RUN,
                       "objdump_name_printing": PRINTING, "ib": "NV_RS_KERNEL_IBT=1 set by the test, not read from the host kernel config",
                       "hardware_exercised": False}))
-    raise SystemExit(0 if result.wasSuccessful() and result.testsRun else 1)
+    raise SystemExit(0 if result.wasSuccessful() and result.testsRun > len(result.skipped) else 1)
