@@ -92,6 +92,18 @@ def compare_records(original, rust):
             if oldptr and newptr:
                 pointer_pair = (oldptr, newptr)
                 inp[ptr_offset:ptr_offset + 8] = newptr.to_bytes(8, "little")
+        if kind == 0x2a:
+            for arm, record in (("original", old), ("rust", new)):
+                wrapper = bytes.fromhex(record["input_top"])
+                if len(wrapper) < 32 or not any(wrapper[16:24]):
+                    continue
+                declared = word(wrapper, 24)
+                # The producer captures the whole backing buffer, even for
+                # negative tests that pass a smaller size to the ioctl.
+                for field in ("input_payload", "payload"):
+                    payload = record.get(field)
+                    if payload is not None and len(bytes.fromhex(payload)) < declared:
+                        issues.append(f"{arm} {field} shorter than declared control size {declared}")
         if inp != actual_input:
             issues.append("normalized request wrapper differs")
         if (old.get("input_payload") is None) != (new.get("input_payload") is None):
