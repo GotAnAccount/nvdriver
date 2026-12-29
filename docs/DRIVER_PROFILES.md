@@ -276,3 +276,6 @@ python3 tools/driver_profile.py r580-heap --ogkm <ogkm-580.178.04> [--check]
 
 `r580-heap` writes `analysis/r580_fw_heap.json`, the 580.178.04 `gsp_fw_heap.h` inputs of the no-profile heap
 (`R580_FW_HEAP`), compiled from that header alone: 580 has no GMCAPI headers for a full `add`.
+`r580-heap --check` requires that file to exist. If it is missing, the check
+prints the missing path on stderr and exits with status `1`; run `r580-heap` without `--check`
+with the same source checkout to create it.
