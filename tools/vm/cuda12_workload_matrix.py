@@ -224,12 +224,24 @@ def _run_cases(cases):
 
 
 def main():
-    cu = _find_lib(("libcuda.so.1", "libcuda.so"))
-    rt = _find_lib(("libcudart.so.12", "libcudart.so"))
-    blas = _find_lib(("libcublas.so.12", "libcublas.so"))
-    lt = _find_lib(("libcublasLt.so.12", "libcublasLt.so"))
+    unavailable = {}
 
-    _checked_call(rt.cudaSetDevice, 0)
+    def load(group, *names):
+        try:
+            return _find_lib(names)
+        except RuntimeError as exc:
+            unavailable[group] = str(exc)
+            return None
+
+    cu = load("driver", "libcuda.so.1", "libcuda.so")
+    rt = load("runtime", "libcudart.so.12", "libcudart.so")
+    blas = load("cublas", "libcublas.so.12", "libcublas.so")
+    lt = load("cublaslt", "libcublasLt.so.12", "libcublasLt.so")
+    if rt is not None:
+        try:
+            _checked_call(rt.cudaSetDevice, 0)
+        except (AssertionError, AttributeError) as exc:
+            unavailable["runtime"] = str(exc)
 
     def test_cublas_gemms():
         with ExitStack() as resources:
@@ -600,17 +612,27 @@ def main():
             raise WorkloadSkipped(detail)
         return detail
 
+    def guarded(run, groups):
+        def run_if_available():
+            missing = [f"{group}: {unavailable[group]}" for group in groups if group in unavailable]
+            if missing:
+                raise RuntimeError("; ".join(missing))
+            return run()
+
+        return run_if_available
+
+    # Driver API cases use the context initialized by cudaSetDevice above.
     return _run_cases((
-        ("cublas_f32_fp16_bf16_tc", test_cublas_gemms),
-        ("cublaslt_matmul", test_cublaslt),
-        ("streams_events_pinned", test_streams_events_pinned),
-        ("cuda_graphs_5x", test_cuda_graphs),
-        ("cuda_malloc_async", test_malloc_async),
-        ("cuda_vmm", test_vmm),
-        ("managed_attach_policy_kernel", test_managed_memory_attach_and_kernel),
-        ("memcpy2d_and_host_register", test_memcpy2d_and_host_register),
-        ("multiprocess_4x_cublas", test_multiprocess_cublas),
-        ("cuda_ipc_mem_and_event", test_cuda_ipc),
+        ("cublas_f32_fp16_bf16_tc", guarded(test_cublas_gemms, ("runtime", "cublas"))),
+        ("cublaslt_matmul", guarded(test_cublaslt, ("runtime", "cublaslt"))),
+        ("streams_events_pinned", guarded(test_streams_events_pinned, ("runtime",))),
+        ("cuda_graphs_5x", guarded(test_cuda_graphs, ("runtime", "cublas"))),
+        ("cuda_malloc_async", guarded(test_malloc_async, ("runtime",))),
+        ("cuda_vmm", guarded(test_vmm, ("runtime", "driver"))),
+        ("managed_attach_policy_kernel", guarded(test_managed_memory_attach_and_kernel, ("runtime", "cublas"))),
+        ("memcpy2d_and_host_register", guarded(test_memcpy2d_and_host_register, ("runtime",))),
+        ("multiprocess_4x_cublas", guarded(test_multiprocess_cublas, ("runtime", "cublas"))),
+        ("cuda_ipc_mem_and_event", guarded(test_cuda_ipc, ("runtime", "driver"))),
         ("ggml_cuda_and_nvml", test_optional_ggml_and_nvml),
     ))
 
