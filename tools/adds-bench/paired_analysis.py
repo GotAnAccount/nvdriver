@@ -120,14 +120,37 @@ def compare(entries, root, case):
         "limitation":"Conditional on independent pairs and operator-declared configuration; no proof of fixed clocks or isolation."}
 
 
-if __name__=="__main__":
+def main(argv=None):
     p=argparse.ArgumentParser()
     p.add_argument("--plan",type=Path,required=True)
     p.add_argument("--root",type=Path,required=True)
     p.add_argument("--case",required=True)
     p.add_argument("--output",type=Path,required=True)
-    a=p.parse_args()
-    result=compare(json.loads(a.plan.read_text())["entries"],a.root,a.case)
+    a=p.parse_args(argv)
+    plan=json.loads(a.plan.read_text())
+    if not isinstance(plan, dict):
+        p.error(f"{a.plan}: expected a JSON object")
+    entries = plan.get("entries")
+    if not isinstance(entries, list):
+        p.error(f"{a.plan}: expected 'entries' to be a JSON array")
+    for index, entry in enumerate(entries, 1):
+        if not isinstance(entry, dict):
+            p.error(f"{a.plan}: expected entry {index} to be a JSON object")
+        required = ("case",)
+        if entry.get("case") == a.case:
+            required += ("pair", "order", "mode", "waiters", "pattern", "rounds")
+        missing = [key for key in required if key not in entry]
+        if missing:
+            p.error(f"{a.plan}: entry {index} missing required keys: {', '.join(missing)}")
+        if entry["case"] == a.case:
+            order = entry["order"]
+            if not isinstance(order, list) or not all(isinstance(arm, str) for arm in order):
+                p.error(f"{a.plan}: entry {index}: expected 'order' to be a JSON array of strings")
+    result=compare(entries,a.root,a.case)
     with a.output.open("x") as f:
         json.dump(result,f,indent=2)
         f.write("\n")
+
+
+if __name__=="__main__":
+    main()
