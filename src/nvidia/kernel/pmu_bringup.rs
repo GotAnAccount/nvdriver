@@ -3311,7 +3311,7 @@ fn run_runtime_engines(
                                             parts: unsafe { &mut *parts_ptr },
                                         };
                                         runtime_take_messages(&mut pio, this_gpu_id);
-                                        // SD-47: a failed ACK can reveal a halt before the first retune.
+                                        // Stock divergence SD-47: a failed ACK can reveal a halt before the first retune.
                                         clear_pmu_volt_if_transport_failed(
                                             parts_ptr,
                                             &mut p0_state.pmu_volt_loaded,
@@ -3522,7 +3522,8 @@ fn run_runtime_engines(
                                                     let needs_raise = volt_raised
                                                         && p0_state.pmu_volt_loaded
                                                         && ndiv > tick_aux.applied_gpc_ndiv;
-                                                    let ok = !needs_raise || runtime_pmu_volt_ensure_for_ndiv(
+                                                    let ok = !needs_raise
+                                                        || runtime_pmu_volt_ensure_for_ndiv(
                                                             regs,
                                                             parts_ptr,
                                                             (u64::from(vbios_vmin) << 32)
@@ -3533,7 +3534,11 @@ fn run_runtime_engines(
                                                             &mut tick_aux.live_volt_uv,
                                                         );
                                                     if !active_pwm_allows_retune(
-                                                        regs, boot_volt_cap, ok, transport_has_failed(parts_ptr), ndiv,
+                                                        regs,
+                                                        boot_volt_cap,
+                                                        ok,
+                                                        transport_has_failed(parts_ptr),
+                                                        ndiv,
                                                         &mut tick_aux.wake_fallback_cap,
                                                     ) {
                                                         retune_failed = true;

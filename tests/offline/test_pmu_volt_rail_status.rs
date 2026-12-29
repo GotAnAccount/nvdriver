@@ -4666,7 +4666,7 @@ fn thermal_recovery_checks_the_failed_transport_rail_without_a_saved_cap() {
         assert_eq!(run.tick_aux.wake_fallback_cap, u16::MAX);
         io.state.transport.borrow_mut().mark_falcon_halted();
         io.set_synced_uv(650_000);
-        let ceiling = 172.min(run.tick_aux.wake_fallback_cap);
+        let ceiling = 172u16.min(run.tick_aux.wake_fallback_cap);
         let failed = io.state.transport.borrow().has_failed();
         assert_eq!(thermal_pwm_ceiling(&mut io.registers, run.boot_volt_cap, failed, ceiling, 74), 74);
     });
