@@ -150,14 +150,24 @@ run_hyprland_outputs() {
 }
 
 run_connected_mode_probe() {
-    local card
+    local card mode
     card="$(find_nvidia_drm_card)" || return 1
     local modes=()
+    local match_flags=(-qE)
+    if [[ $EXPECTED_MODE_PATTERN =~ ^[0-9]+x[0-9]+$ ]]; then
+        match_flags+=(-x)
+    fi
     shopt -s nullglob
     modes=("${DRM_SYSFS_ROOT}/${card}"-*/modes)
     shopt -u nullglob
     [ "${#modes[@]}" -gt 0 ] || return 1
-    grep -qE -- "${EXPECTED_MODE_PATTERN}" "${modes[@]}" 2>/dev/null
+    for mode in "${modes[@]}"; do
+        if grep -qxF -- connected "${mode%/*}/status" 2>/dev/null &&
+           grep "${match_flags[@]}" -- "${EXPECTED_MODE_PATTERN}" "$mode" 2>/dev/null; then
+            return 0
+        fi
+    done
+    return 1
 }
 
 extract_vulkan_device_names() {
