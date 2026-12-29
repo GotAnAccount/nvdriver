@@ -206,8 +206,9 @@ individual operations. Neither tool measures GPU execution.
 
 `python3 tools/perf_bench.py --queued-transfers` also measures pinned H2D and D2H
 copies queued on a private CUDA stream. Each timed batch waits for completion
-once. The benchmark checks the first and last words of each transfer outside
-the timed region. It releases the 512 MiB device-to-device destination buffer
+once. Outside the timed region, the benchmark checks the entire destination
+buffer after each phase. This checks the final contents, not every copy in a
+batch. It releases the 512 MiB device-to-device destination buffer
 before allocating the 256 MiB pinned host buffer. [CUDA copy synchronization](https://docs.nvidia.com/cuda/cuda-driver-api/api-sync-behavior.html)
 
 The native CUDA DDP harness stores loss samples on-device and reads the full
