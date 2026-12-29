@@ -123,14 +123,20 @@ def run(repo: str, days: int, limit: int, dry: bool, now: datetime | None = None
     for p in prs:
         if not p["isDraft"] or EXEMPT in p["labels"]:
             continue
+        if remaining == 0 and LABEL not in p["labels"]:
+            continue
         cs = fetch_comments(repo, p["number"])
         pending = [c for c in cs if c["user"] == "github-actions[bot]" and MARKER in c["body"] and PENDING in c["body"]]
         if not pending or answered(cs, p["author"]):
             continue
+        if not any(
+            current["number"] == p["number"] and current["isDraft"]
+            and EXEMPT not in current["labels"]
+            for current in fetch(repo)
+        ):
+            continue
         c = pending[-1]
         if LABEL not in p["labels"]:
-            if remaining == 0:
-                continue
             print(f"#{p['number']}: complete pending nudge")
             if not dry:
                 do_label(repo, p["number"])
@@ -147,9 +153,16 @@ def run(repo: str, days: int, limit: int, dry: bool, now: datetime | None = None
     # the marker is only looked up for old drafts without a label (few API calls)
     old = [p for p in prs if p["isDraft"] and LABEL not in p["labels"] and EXEMPT not in p["labels"]
            and now - parse_time(p["updatedAt"]) >= timedelta(days=days)]
-    for p in old:
-        p["hasMarker"] = any(MARKER in c["body"] for c in fetch_comments(repo, p["number"]))
-    todo = select(old, now, days, remaining)
+    todo = []
+    if remaining:
+        for p in old:
+            p["hasMarker"] = any(MARKER in c["body"] for c in fetch_comments(repo, p["number"]))
+        todo = select(old, now, days, len(old))
+    if todo:
+        # Refresh eligibility once before posting; GitHub does not make the read
+        # and subsequent comment atomic.
+        eligible = {p["number"] for p in fetch(repo) if wants_nudge(p, now, days)}
+        todo = [p for p in todo if p["number"] in eligible][:remaining]
     for p in todo:
         print(f"#{p['number']}: nudge (updated {p['updatedAt']})")
         if not dry:
