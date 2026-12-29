@@ -97,6 +97,12 @@ in #129 was observed on Maxwell, not on Volta.
 
 - **Quadro GV100 32GB (`10de:1dba`):** Verified live across **6× physical Quadro GV100 32GB** alongside 2× Tesla V100-PCIe-16GB (8/8 GPUs simultaneously): VGA class `0x030000`, display-aware VRAM placement, `PDISP` preserve, NVDEC VPR scrub via fuse `0x2167c`, 256 MiB BAR1 partial PDE0, NVLink 2.0, `nvidia-smi`, `hwmon`, CUDA SAXPY + 27.46 GiB full-VRAM sweeps, and clean `rmmod`/reload.
 - **CMP 100-210 (`10de:1df4`):** Unlocked in `CMP_UNLOCK_PRODUCTS`, verified live with HBM2 unlock and `96.8 TFLOPS` FP16 GEMM ([#399](https://github.com/nvdriver/nvdriver/issues/399)); `0x1d84` WPR1 unload remains open ([#558](https://github.com/nvdriver/nvdriver/issues/558)).
+- **Dual V100-SXM2-16GB carrier, direct NV6 ([#486](https://github.com/nvdriver/nvdriver/issues/486)):**
+  On this separate host, all six links trained and `nvidia-smi topo -m` showed `NV6`,
+  but `llama-server -sm layer` hung during model loading. The same workload loaded
+  with NVLink disabled and PCIe P2P forced, and also worked with NV6 on stock
+  `580.178.04` on that host. Link training alone did not establish workload
+  support on this carrier; the cause of the hang remains unverified.
 - **Remaining non-compute items on `GV100`:**
   - Full **Vulkan / OpenGL 3D** and **desktop Wayland/KMS display scanout** on display-equipped `GV100` cards (Quadro GV100 / TITAN V, [#994](https://github.com/nvdriver/nvdriver/issues/994)) remain pending; headless compute, CUDA, NVLink, and NVENC/NVDEC are unaffected.
   - **Headless EGL/VirGL on Tesla V100-SXM2-16GB (`10de:1db1`):** [#4002](https://github.com/nvdriver/nvdriver/issues/4002) reports `EGL_BAD_ALLOC` when creating an EGL context through the DRM render node on `69b6a65a` with NVIDIA `580.196.07` userspace. The log shows `RM_CONTROL 0x801806` returning `0x56` (`NOT_SUPPORTED`); QEMU VirGL did not start in that setup.
