@@ -11,6 +11,7 @@ import csv
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -193,9 +194,12 @@ def main():
         )
     groups = {}
     for name, rep, old, new, digest in csv.reader(io.StringIO(raw)):
+        baseline_ns, candidate_ns = float(old), float(new)
+        if not all(math.isfinite(value) and value > 0 for value in (baseline_ns, candidate_ns)):
+            raise ValueError(f"invalid timing: {name} pair {rep}: measured latencies must be finite and positive")
         groups.setdefault(name, []).append({
-            "pair": int(rep), "baseline_ns": float(old),
-            "candidate_ns": float(new), "checksum": int(digest),
+            "pair": int(rep), "baseline_ns": baseline_ns,
+            "candidate_ns": candidate_ns, "checksum": int(digest),
         })
     # Match the harness's cases and repetition IDs before aggregating any rows.
     expected_cases = ("first", "early_7", "early_15", "early_31", "middle", "last", "miss", "mixed")
@@ -224,7 +228,7 @@ def main():
             ["rustc", "--version"], cwd=ROOT, text=True, timeout=TOOL_TIMEOUT
         ).strip(),
         "operations_per_sample": 250000, "results": results,
-    }, indent=2))
+    }, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":
