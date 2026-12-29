@@ -17,6 +17,16 @@ Repeat the same set of exercised features in every capture for a given driver. T
 
 The tool reports each pair and median/min/max ratios (higher always better), adverse-pair counts, and blockers for mismatches, failures, lost features, unverified quality, nonphysical data or material regressions. It is an initial consistency gate, not a significance test. Examine variance, every adverse pair, stress and lifecycle tests, and architecture-specific limitations before accepting a change. Do not use a successful comparison as evidence for unrelated workloads or other chips.
 
+For prompt-driven GGUF comparisons, record the digest of the actual prompt
+file bytes handed to the runtime in the shared `environment.settings` string.
+Hash the file as bytes without normalizing line endings or re-encoding text.
+`llama_cpp_load.py` passes the file via `--file`; with prompt caching it
+passes a byte-for-byte snapshot. This digest identifies the runtime input
+file, not the tokens after backend decoding or preprocessing, and is not
+the prompt cache key. Keep the runtime and prompt-processing settings matched.
+The comparator rejects different settings but does not open the prompt or
+independently verify its digest.
+
 ## Latency samples, unlock state and run conditions
 
 - `latency_samples_ms` on each capture is optional in every schema. It holds the raw positive latencies, at least 100 per capture. Require `latency_ms`, `latency_p95_ms` and `latency_p99_ms` together. The tool derives the median and the nearest-rank p95 and p99, and refuses precomputed values next to raw samples. Each pair also reports sample count, minimum, maximum and sample variance in `latency_spread`. A precomputed `latency_ms` alone is still accepted, but then no tail latency can be claimed. With few samples p99 is close to the maximum, so collect more for a robust tail.
