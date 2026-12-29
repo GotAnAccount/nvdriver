@@ -12,6 +12,10 @@ python3 tools/correlate_pcie_evidence.py transfer.json link-profile.json
 
 The tool reports overlapping, fully contained and complete path observations for each host transfer direction. No contained observations means no defensible loaded link estimate. PCIe encoding ceilings are upper bounds, not effective DMA bandwidth. Neither allocation wall time nor synchronized transfer wall time isolates DMA mapping or copy engine hardware costs. D2D is intentionally not attributed to the PCIe link. Compare stock and candidate runs using matched captures and report uncertainty; never infer that a link, mapping or engine causes the deficit solely from these numbers.
 
+Read `complete_contained_samples` for each direction when judging coverage.
+`contained_link_samples` can be positive even if every observation has an
+unknown link. In that case the reported complete ceiling bounds are `null`.
+
 ## Transfer-size sweep
 
 For a custom sweep, `--sizes` needs at least three distinct sizes in bytes.
