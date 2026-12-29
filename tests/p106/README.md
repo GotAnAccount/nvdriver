@@ -125,7 +125,8 @@ report. Short form, one card at a time, all in one root shell:
 
 ### Offline self-tests (no builds or GPU access)
 
-Run from the checkout root with Python 3. Keep `p106_inventory.py` beside
+Run from the checkout root with Python 3.10 or later (`p106_inventory.py` uses
+`zip(..., strict=True)`). Keep `p106_inventory.py` beside
 `p106_hw_suite.py`; the suite self-test also uses `bash` and `sleep` for
 subprocess fixtures.
 

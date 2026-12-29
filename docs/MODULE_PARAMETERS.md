@@ -83,7 +83,12 @@ for h in /sys/class/hwmon/hwmon*; do
   else
     temp=unavailable
   fi
-  echo "$h: temp=$temp $(( $(cat $h/power1_average)/1000000 ))W gpc=$(cat $h/gpc_clock_mhz)MHz mem=$(cat $h/mem_clock_mhz)MHz util=$(cat $h/gpu_util_pct)%"
+  if p=$(cat "$h/power1_average" 2>/dev/null); then
+    p="$(( p / 1000000 ))W"
+  else
+    p=unavailable
+  fi
+  echo "$h: temp=$temp $p gpc=$(cat $h/gpc_clock_mhz)MHz mem=$(cat $h/mem_clock_mhz)MHz util=$(cat $h/gpu_util_pct)%"
 done
 
 # Tune GV100 GPC NAFLL clock live (takes effect within 1 s, no reload)
