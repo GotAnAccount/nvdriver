@@ -100,6 +100,7 @@ void *eglCreateContext(void *dpy, void *cfg, void *sh, const int *attr) { (void)
 unsigned int eglMakeCurrent(void *dpy, void *d, void *r, void *c) { (void)dpy; (void)d; (void)r; (void)c; return 1; }
 unsigned int eglDestroyContext(void *dpy, void *c) { (void)dpy; (void)c; return 1; }
 unsigned int eglDestroySurface(void *dpy, void *s) { (void)dpy; (void)s; return 1; }
+int eglGetError(void) { return 0x3000; }
 void *eglCreateSync(void *dpy, unsigned int type, const intptr_t *attr) {
     (void)dpy; (void)type; (void)attr;
     g_sync_create_calls++;
