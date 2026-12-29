@@ -57,7 +57,8 @@ def check(tag):
             if hashlib.sha256(contents).hexdigest() != digest:
                 raise ValueError(f"checksum mismatch: {name}")
         for name in sboms:
-            if json.loads((root / name).read_text()).get("bomFormat") != "CycloneDX":
+            sbom = json.loads((root / name).read_text())
+            if not isinstance(sbom, dict) or sbom.get("bomFormat") != "CycloneDX":
                 raise ValueError(f"not a CycloneDX SBOM: {name}")
         for name in sorted(required):
             run("gh", "attestation", "verify", str(root / name), "--repo", REPO,
