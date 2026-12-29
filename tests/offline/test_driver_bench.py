@@ -868,10 +868,10 @@ class DriverBenchTest(unittest.TestCase):
         vram = "vram_3072_mib_first_touch_us"
         d2h = "pageable_d2h_gbps"
         d2d = "d2d_gbps"
-        a = capture("nvidia", {vram: samples([100000] * 5), d2h: samples([20] * 5),
-                               d2d: samples([20] * 4 + [25])})
-        b = capture("nvidia_rs", {vram: samples([100300] * 5), d2h: samples([19.7] * 5),
-                                  d2d: samples([22] * 5)})
+        a = capture("nvidia", {vram: samples([100000] * 5), d2h: samples([20] * 5, 32),
+                               d2d: samples([20] * 4 + [25], 32)})
+        b = capture("nvidia_rs", {vram: samples([100300] * 5), d2h: samples([19.7] * 5, 32),
+                                  d2d: samples([22] * 5, 32)})
         table = bench.compare(a, b)
         self.assertIn("| 1.003× | within noise |", table)
         self.assertIn("| 0.985× | within noise |", table)
