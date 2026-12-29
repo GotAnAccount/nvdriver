@@ -78,6 +78,10 @@ run_gl_egl_gbm_probe() {
 EXPECTED_GPU_PATTERN="${EXPECTED_GPU_PATTERN:-NVIDIA}"
 EXPECTED_MODE_PATTERN="${EXPECTED_MODE_PATTERN:-[0-9]+x[0-9]+}"
 DRM_SYSFS_ROOT="${DRM_SYSFS_ROOT:-/sys/class/drm}"
+# REQUIRE_VAAPI=0 runs the probe automatically when vainfo, the render node,
+# and the NVIDIA VA-API backend are available; otherwise it skips the check.
+# REQUIRE_VAAPI=1 fails the check if vainfo or the render node is missing.
+# Once the probe runs, a failed result counts as a failure in either mode.
 REQUIRE_VAAPI="${REQUIRE_VAAPI:-0}"
 REQUIRE_AUDIO_ELD="${REQUIRE_AUDIO_ELD:-0}"
 
@@ -533,6 +537,7 @@ if [ "${REQUIRE_VAAPI}" = "1" ] || {
         # Run without tripping GPU_PROBE_ABORTED on a benign backend/profile mismatch,
         # but re-check driver health and abort subsequent GPU probes on timeout or oops/D-state.
         vaapi_rc=0
+        printf 'VA-API render node: %s\n' "${NV_RENDER_NODE}"
         run_vaapi_probe "${NV_RENDER_NODE}" || vaapi_rc=$?
         if [ "${vaapi_rc}" -eq 0 ]; then
             echo "PASS: vaapi_nvdec_profiles"
