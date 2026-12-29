@@ -117,6 +117,8 @@ def main(argv=None):
     parser.add_argument("--expect-within", metavar="PCT:COUNT",
                         help="fail unless at least COUNT pairs are within PCT percent")
     args = parser.parse_args(argv)
+    if args.top < 0:
+        parser.error("--top must be nonnegative")
     try:
         tolerances = [float(t) for t in args.within.split(",")]
         if any(not math.isfinite(pct) or pct < 0 for pct in tolerances):
