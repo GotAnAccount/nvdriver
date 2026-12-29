@@ -38,7 +38,12 @@ class PairedRunTests(unittest.TestCase):
             v=20 + 10*i if arm=="stock" else 10
             s={"completion_interval_ns":dict.fromkeys(("p50","p95","p99"),v),
                "median_host_batch_ns":v,"median_process_cpu_ns":v}
+            m["matched_config"].update(self.config_fields)
             return m,s
+
+        self.config_fields = dict(clock_policy="fixed", toolkit="fixture",
+                                  userspace="fixture", workload="fixture",
+                                  instrumentation="fixture")
         reader = patch("paired_analysis.read_run", side_effect=fixture)
         self.fixture = fixture
         reader.start()
@@ -46,6 +51,11 @@ class PairedRunTests(unittest.TestCase):
 
     def compare_runs(self, entries=None):
         return compare(self.entries if entries is None else entries, Path("/unused"), "stream-1-idle")
+
+    def test_incomplete_matched_config_is_rejected(self):
+        del self.config_fields["clock_policy"]
+        with self.assertRaisesRegex(ValueError, "missing or invalid matched configuration"):
+            self.compare_runs()
 
     def test_pairs(self):
         # A dedicated nvdriver run can lack NVML telemetry entirely.
