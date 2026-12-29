@@ -1935,7 +1935,10 @@ def parse_args(argv):
 
 
 def save_report(path, report):
-    save_text(path, json.dumps(report, indent=2, allow_nan=False) + "\n")
+    try:
+        save_text(path, json.dumps(report, indent=2, allow_nan=False) + "\n")
+    except OSError as exc:
+        raise OSError(exc.errno, exc.strerror or str(exc), path) from exc
 
 
 def save_text(path, text):
@@ -1946,8 +1949,13 @@ def save_text(path, text):
             stream.write(text)
             stream.close()
             pending.replace(path)
-        finally:
-            pending.unlink(missing_ok=True)
+        except BaseException:
+            try:
+                pending.unlink(missing_ok=True)
+            except OSError:
+                # Preserve the write or replace failure if cleanup also fails.
+                pass
+            raise
 
 
 def main(argv=None):
