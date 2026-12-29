@@ -17,7 +17,8 @@ class FingerprintMatchOrderTests(unittest.TestCase):
         opened = {"number": 11, "state": "open", "body": body}
         for issues in ([closed, opened], [opened, closed], [closed]):
             with self.subTest(issues=issues), contextlib.redirect_stdout(io.StringIO()):
-                responses = [json.dumps({"jobs": [], "url": "fixture", "headSha": "abc"}), ""]
+                responses = [json.dumps({"jobs": [], "url": "fixture", "headSha": "abc"}),
+                             "error: fixture failure"]
                 expected = ([["issue", "reopen", "10"], ["issue", "comment", "10"]]
                             if len(issues) == 1 else [["issue", "comment", "11"]])
                 gh = Mock(side_effect=responses + [""] * 2)

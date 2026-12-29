@@ -27,7 +27,7 @@ class HardwareFixtureManifestTests(unittest.TestCase):
                 {"devid": hex(i % 450), "name": "Same name", "kernel_route": "open_only"}
                 for i in range(1129)
             ]
-            legacy = [{"device": "0x1", "subvendor": "0", "subdevice": "0", "branch": "0"}]
+            legacy = [{"device": 1, "subvendor": 0, "subdevice": 0, "branch": 0}]
             chip = {"architecture": "0", "implementation": "0", "soc_combined": "0"}
             files = {
                 "product-matrix.json": {"rows": rows},
