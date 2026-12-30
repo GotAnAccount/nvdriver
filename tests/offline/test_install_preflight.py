@@ -286,7 +286,8 @@ class PreflightTest(unittest.TestCase):
         self.prepared()
         for generated in ("6.12-test", "6.12-other"):
             with self.subTest(generated=generated):
-                self.put(self.build, "include/generated/utsrelease.h", f'#define UTS_RELEASE "{generated}"\n')
+                self.put(self.build, "include/generated/utsrelease.h",
+                         f'#define UTS_RELEASE "{generated}"\n#define UTS_UBUNTU_RELEASE_ABI 1\n')
                 report = self.report(release="6.12-test")
                 self.assertEqual(report["target_kernel"], "6.12-test")
                 self.assertEqual(report["kernel_build"]["configured_release"], "6.12-test")
@@ -294,6 +295,12 @@ class PreflightTest(unittest.TestCase):
                     "Generated UTS_RELEASE differs from requested kernel release",
                 ]
                 self.assertEqual(report["observed_build_blockers"], expected)
+
+    def test_missing_generated_kernel_release_is_reported_as_unverified(self):
+        self.prepared()
+        report = self.report(release="6.12-test")
+        self.assertEqual(report["observed_build_blockers"], [])
+        self.assertTrue(any("UTS_RELEASE unavailable" in x for x in report["warnings"]))
 
     def test_inaccessible_chipset_gsp_is_reported_without_hiding_other_files(self):
         nested = self.fw / "nvidia/ga102/gsp"
