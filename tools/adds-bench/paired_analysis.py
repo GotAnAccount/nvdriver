@@ -61,6 +61,23 @@ def observed_gpu_uuid(row, bdf):
     return identifier
 
 
+def compare_plan(plan, root, case):
+    entries = plan["entries"]
+    selected = [e for e in entries if e["case"] == case]
+    if "pairs_per_case" in plan:
+        count = plan["pairs_per_case"]
+        # compare() rejects duplicates. In range, these IDs must cover the schedule.
+        require(type(count) is int and len(selected) == count and
+                all(type(e["pair"]) is int and 0 <= e["pair"] < count for e in selected),
+                "case does not match pairs_per_case")
+    if "rounds_per_run" in plan:
+        rounds = plan["rounds_per_run"]
+        require(type(rounds) is int and 1 <= rounds <= 10000 and
+                all(type(e["rounds"]) is int and e["rounds"] == rounds for e in selected),
+                "case does not match rounds_per_run")
+    return compare(selected, root, case)
+
+
 def compare(entries, root, case):
     require(case in {f"{m}-{n}-{p}" for m in ("stream","event","timeline") for n in (1,8,64,512) for p in ("idle","sparse","dense")}, "invalid case")
     results=[]
@@ -96,6 +113,7 @@ def compare(entries, root, case):
                 require(gpu is not None and gpu[3]==m["matched_config"].get("stock_version"),
                         "stock driver version not observed")
             common={k:m[k] for k in ("kernel","binary_sha256","source_sha256","runner_sha256","shader_sha256","matched_config")}
+            common["rounds"]=m["rounds"]
             if m["mode"] == "timeline":
                 common["vulkan_driver_files"] = m.get("vulkan_driver_files")
             common["device"]={k:v for k,v in b.items() if k!="pci_driver"}
@@ -146,7 +164,7 @@ def main(argv=None):
             order = entry["order"]
             if not isinstance(order, list) or not all(isinstance(arm, str) for arm in order):
                 p.error(f"{a.plan}: entry {index}: expected 'order' to be a JSON array of strings")
-    result=compare(entries,a.root,a.case)
+    result=compare_plan(plan,a.root,a.case)
     with a.output.open("x") as f:
         json.dump(result,f,indent=2)
         f.write("\n")
