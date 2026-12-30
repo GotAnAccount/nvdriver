@@ -43,6 +43,14 @@ def find_rustfmt() -> str:
     raise SystemExit('rustfmt not found; set RUSTFMT or add rustfmt to PATH')
 
 
+def diagnose(error, message):
+    # Exception.add_note needs Python 3.11; CONTRIBUTING still supports 3.10.
+    if error is not None and hasattr(error, 'add_note'):
+        error.add_note(message)
+    else:
+        print(f'warning: {message}', file=sys.stderr)
+
+
 def publish_outputs(outputs):
     # Serialize writers without leaving a lock file in the checkout.
     lock = os.open(ROOT, os.O_RDONLY)
@@ -83,9 +91,10 @@ def publish_outputs(outputs):
                         os.replace(backup, destination)
                 except OSError as rollback_error:
                     keep.add(candidate.parent)
-                    error.add_note(
+                    diagnose(
+                        error,
                         f'Could not restore {destination}: {rollback_error}; '
-                        f'recovery directory: {candidate.parent}'
+                        f'recovery directory: {candidate.parent}',
                     )
             raise
     finally:
@@ -97,11 +106,7 @@ def publish_outputs(outputs):
                 try:
                     shutil.rmtree(workdir)
                 except OSError as cleanup_error:
-                    message = f'Could not remove {workdir}: {cleanup_error}'
-                    if error is not None:
-                        error.add_note(message)
-                    else:
-                        print(f'warning: {message}', file=sys.stderr)
+                    diagnose(error, f'Could not remove {workdir}: {cleanup_error}')
         finally:
             os.close(lock)
 

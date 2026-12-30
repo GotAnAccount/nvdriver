@@ -60,6 +60,10 @@ def main(argv=None) -> None:
         if not fixture_path.is_file() or fixture_path.read_text(encoding='utf-8') != fixture_text:
             raise SystemExit(f'stale {fixture_path}')
     else:
+        try:
+            fixture_text.encode('utf-8')
+        except UnicodeEncodeError as error:
+            raise SystemExit(f'invalid replay label: {error}') from None
         replay_path.parent.mkdir(parents=True, exist_ok=True)
         fixture_path.parent.mkdir(parents=True, exist_ok=True)
         replay_path.write_text(replay_json, encoding='utf-8')

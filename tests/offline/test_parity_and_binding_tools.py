@@ -667,6 +667,10 @@ class GpuBindingTests(unittest.TestCase):
         self.assertEqual(row_b3["memory_used_mib"], 7)
         self.assertEqual(row_b3["name"], "Tesla V100-SXM2-32GB")
 
+    def test_parse_smi_row_unquoted_name_with_comma_is_kept(self) -> None:
+        row = gpu_binding.parse_smi_row('00000000:1A:00.0, 3, Tesla V100, SXM2', "0000:1a:00.0")
+        self.assertEqual(row["name"], "Tesla V100, SXM2")
+
 
 class RunStage8bTests(unittest.TestCase):
     def run_script(self, unload_lines: str, *, bad_start=False) -> tuple[subprocess.CompletedProcess, list[str]]:

@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -14,8 +16,16 @@ MAIN = runpy.run_path(str(GENERATOR))["main"]
 
 class ResourceOutputPublicationTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(patch.dict(MAIN.__globals__, ROOT=self.root))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        for patcher in (
+            patch.dict(MAIN.__globals__, ROOT=self.root),
+            patch.dict(MAIN.__globals__, find_rustfmt=lambda: "fake"),
+            patch("subprocess.check_output", return_value="new rust"),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.input = self.root / "input.json"
         row = dict(internal_class="0x1", allocation_parameter_size=4, required=False,
                    multi_instance=False, any_parent=True, flags="0x0", free_priority=0,
@@ -29,14 +39,20 @@ class ResourceOutputPublicationTests(unittest.TestCase):
         self.rust.parent.mkdir(parents=True)
         self.report.parent.mkdir()
         self.report.write_bytes(b"old report")
-        self.enterContext(patch.dict(MAIN.__globals__, find_rustfmt=lambda: "fake"))
-        self.enterContext(patch("subprocess.check_output", return_value="new rust"))
 
     def generate(self):
         MAIN(["--input", str(self.input)])
 
     def assert_no_staging(self):
         self.assertEqual(list(self.root.rglob(".resources-*")), [])
+
+    def assert_diagnostic(self, error, stderr, text):
+        # Notes exist on 3.11+; older interpreters print the diagnostic to stderr.
+        notes = getattr(error, '__notes__', None)
+        if notes is None:
+            self.assertIn(text, stderr.getvalue())
+        else:
+            self.assertTrue(any(text in note for note in notes))
 
     def test_second_staging_write_leaves_previous_pair(self):
         self.rust.write_bytes(b"old Rust")
@@ -92,7 +108,10 @@ class ResourceOutputPublicationTests(unittest.TestCase):
                 raise recovery_error
             replace(source, destination)
 
-        with patch("os.replace", side_effect=fail_publication_and_restore), self.assertRaises(OSError) as raised:
+        stderr = io.StringIO()
+        with (patch("os.replace", side_effect=fail_publication_and_restore),
+              contextlib.redirect_stderr(stderr),
+              self.assertRaises(OSError) as raised):
             self.generate()
 
         self.assertIs(raised.exception, failure)
@@ -100,19 +119,21 @@ class ResourceOutputPublicationTests(unittest.TestCase):
         self.assertEqual((recovery / "previous").read_bytes(), b"old Rust")
         self.assertEqual(self.rust.read_bytes(), b"new rust")
         self.assertEqual(self.report.read_bytes(), b"old report")
-        self.assertIn(
+        self.assert_diagnostic(
+            raised.exception, stderr,
             f"Could not restore {self.rust}: {recovery_error}; recovery directory: {recovery}",
-            failure.__notes__,
         )
 
     def test_cleanup_error_does_not_mask_publication_error(self):
         failure = OSError("publication failed")
+        stderr = io.StringIO()
         with (patch("os.replace", side_effect=failure),
               patch.object(shutil, "rmtree", side_effect=PermissionError("cleanup failed")),
+              contextlib.redirect_stderr(stderr),
               self.assertRaises(OSError) as raised):
             self.generate()
         self.assertIs(raised.exception, failure)
-        self.assertTrue(any("cleanup failed" in note for note in failure.__notes__))
+        self.assert_diagnostic(raised.exception, stderr, "cleanup failed")
         self.assertFalse(self.rust.exists())
         self.assertEqual(self.report.read_bytes(), b"old report")
 
