@@ -156,6 +156,32 @@ class OracleCoverageTests(unittest.TestCase):
                     self.assertEqual(report["functions"][0]["function"], "present")
                     self.assertIn("missing", report["error"])
 
+    def test_alias_at_disassembled_address_is_not_missing(self) -> None:
+        import contextlib
+        import tempfile
+
+        class Emulator:
+            enable_coverage = reset = call = lambda self: None
+            functions = [(0x1000, 1, "present"), (0x1000, 1, "alias")]
+
+            def executed_addresses(self):
+                return {0x1000}
+
+        fake = types.SimpleNamespace(Emulator=Emulator, ORIGINAL_BYTES=b"", ORIGINAL=Path("fake.o"))
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(sys.modules, {"rmapi_binary_emulator": fake}),
+            patch.object(oc.runpy, "run_path", side_effect=lambda *a, **kw: Emulator().call()),
+            patch.object(oc, "disassemble_binary", return_value={"present": [(0x1000, "ret")]}),
+        ):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(oc.main([str(Path(tmp) / "oracle.py"), "--symbol", "present",
+                                          "--symbol", "alias"]), 0)
+            report = json.loads(out.getvalue())
+            self.assertNotIn("error", report)
+            self.assertEqual(report["functions_profiled"], 1)
+            self.assertEqual(report["functions"][0]["function"], "present")
+
     def test_nonzero_system_exit_and_no_emulator_error_propagate(self) -> None:
         import tempfile
 

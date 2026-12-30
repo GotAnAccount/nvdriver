@@ -247,7 +247,14 @@ def profile_oracle_script(script_path: Path, *, symbols: list[str] | None = None
         "functions_profiled": len(reports),
         "functions": reports,
     }
-    missing = sorted(set(target_syms).difference(disasm))
+    # objdump prints one header per address, so an alias at an already
+    # disassembled address is covered by that address, not by its name.
+    disassembled = {addr for insns in disasm.values() for addr, _ in insns}
+    starts = {name: start for start, _size, name in emu.functions}
+    missing = sorted(
+        sym for sym in target_syms
+        if sym not in disasm and starts.get(sym) not in disassembled
+    )
     if missing:
         report["error"] = f"no disassembly for coverage targets: {', '.join(missing)}"
     if exit_code != 0:
