@@ -205,19 +205,25 @@ def params_of(name):
 
 
 def rm_status_offset(layout: str) -> int | None:
-    offsets: list[int | None] = [None]
+    # One frame per open aggregate: [absolute base offset, is a union, rmStatus offset or None].
+    frames: list[list] = [[0, False, None]]
     for line in layout.splitlines():
         line = line.strip()
         if line.endswith("{"):
-            offsets.append(None)
-        elif line.startswith("}") and len(offsets) > 1:
-            offset = offsets.pop()
+            header = re.match(r"/\* *(\d+) *\|", line)
+            base = frames[-1][0] + (int(header.group(1)) if header else 0)
+            frames.append([base, re.search(r"\bunion\b", line) is not None, None])
+        elif line.startswith("}") and len(frames) > 1:
+            _, _, offset = frames.pop()
             # A member of an anonymous aggregate is accessible on its parent.
-            if offset is not None and (line == "};" or len(offsets) == 1):
-                offsets[-1] = offset
+            if offset is not None and (line == "};" or len(frames) == 1):
+                frames[-1][2] = offset
+        elif frames[-1][1] and re.match(r"/\* *4 *\*/ NV_STATUS rmStatus\s*;", line):
+            # GDB gives union members a size-only column: the member sits at the union's base.
+            frames[-1][2] = frames[-1][0]
         elif match := re.match(r"/\* *(\d+) *\| *4 \*/ NV_STATUS rmStatus\s*;", line):
-            offsets[-1] = int(match.group(1))
-    return offsets[0] if len(offsets) == 1 else None
+            frames[-1][2] = frames[-1][0] + int(match.group(1))
+    return frames[0][2] if len(frames) == 1 else None
 
 
 def main() -> int:

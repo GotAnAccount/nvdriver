@@ -14,7 +14,7 @@ class RouteStatusFieldTests(unittest.TestCase):
     def test_ignores_named_nested_status_but_keeps_anonymous_members(self):
         prefix = (
             "type = struct {\n/* 8 | 4 */ union {\n"
-            "/* 8 | 4 */ NV_STATUS rmStatus;\n/* total size (bytes): 4 */\n"
+            "/* 4 */ NV_STATUS rmStatus;\n/* total size (bytes): 4 */\n"
         )
         suffix = "\n/* total size (bytes): 32 */\n}"
         for tail, expected in (
