@@ -66,6 +66,6 @@ class TimerProvenanceSnapshotTests(unittest.TestCase):
             report = json.loads((root / "reports/timer-timeout-provenance.json").read_text())
             filenames = [row["file"] for row in report["evidence"]]
             self.assertEqual(filenames, sorted(filenames))
-            row = next(row for row in report["evidence"] if row["function"] == "_nv049808rm")
+            row = next(row for row in report["evidence"] if row["file"] == str(path.relative_to(root)))
             self.assertEqual(row["evidence_id"], "_nv049808rm")
             self.assertEqual(row["sha256"], hashlib.sha256(original).hexdigest())
