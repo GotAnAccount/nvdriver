@@ -94,10 +94,10 @@ class ProvenanceIndexTests(unittest.TestCase):
                                 exec(code, {"__name__": "__main__", "__package__": package})
                             self.assertEqual(files["index.json"], previous_index)
                         else:
-                            exec(code, {"__name__": "synthetic_capture" if package else "__main__",
-                                        "__package__": package})
-                            output = source.parent.parent / "reports" / name.removesuffix(".py").replace("_", "-")
+                            namespace = {"__name__": "synthetic_capture" if package else "__main__",
+                                         "__package__": package}
+                            exec(code, namespace)
                             expected = [{"name": symbol, "address": "ram:0x10", "evidence_id": symbol,
-                                         "file": f"/home/geodd/nvidia-driver-rs/reports/{output.name}/{symbol}.rea.json"}
+                                         "file": str(namespace["OUT"] / f"{symbol}.rea.json")}
                                         for symbol in names]
                             self.assertEqual(files["index.json"], json.dumps(expected, indent=2) + "\n")

@@ -659,6 +659,14 @@ class GpuBindingTests(unittest.TestCase):
         self.assertIsNone(row_na["memory_used_mib"])
         self.assertEqual(row_na["memory_used_raw"], "[N/A]")
 
+    def test_parse_smi_row_quoted_name_and_stray_quote_stay_per_line(self) -> None:
+        quoted = '00000000:1A:00.0, 3, "Tesla V100, SXM2"'
+        self.assertEqual(gpu_binding.parse_smi_row(quoted, "0000:1a:00.0")["name"], "Tesla V100, SXM2")
+        stray = '00000000:1A:00.0, 0, "Tesla V100\n00000000:B3:00.0, 7, Tesla V100-SXM2-32GB'
+        row_b3 = gpu_binding.parse_smi_row(stray, "0000:b3:00.0")
+        self.assertEqual(row_b3["memory_used_mib"], 7)
+        self.assertEqual(row_b3["name"], "Tesla V100-SXM2-32GB")
+
 
 class RunStage8bTests(unittest.TestCase):
     def run_script(self, unload_lines: str, *, bad_start=False) -> tuple[subprocess.CompletedProcess, list[str]]:

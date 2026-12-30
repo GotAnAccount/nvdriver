@@ -164,7 +164,9 @@ def parse_smi_row(out, bdf):
     want = normalize_bdf(bdf)
     if want is None:
         return None
-    for fields in csv.reader(out.splitlines(), skipinitialspace=True):
+    for line in out.splitlines():
+        # One record per line: a stray quote must not join the rows after it.
+        fields = next(csv.reader([line], skipinitialspace=True), [])
         if len(fields) != 3:
             continue
         bus, used, name = (field.strip() for field in fields)
