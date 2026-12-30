@@ -45,8 +45,10 @@ def load(path):
     header, samples = {}, {}
     repetitions = None
     seen = {}
-    with open(path, newline="\n") as stream:
-        lines = [line.rstrip("\r\n") for line in stream]
+    with open(path, newline="") as stream:
+        text = stream.read()
+    # A capture with no LF at all is CR-delimited; otherwise only LF separates lines and CR stays in the line.
+    lines = [line.rstrip("\r\n") for line in text.split("\n" if "\n" in text else "\r")]
     for line in lines:
         if line.startswith("# label="):
             header.setdefault("label", line[8:])

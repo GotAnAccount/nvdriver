@@ -22,6 +22,15 @@ class StrideCaptureTests(unittest.TestCase):
         with patch("builtins.open", side_effect=lambda *args, newline: io.StringIO(data, newline=newline)):
             self.assertEqual(load("capture.csv")[1], {(1024, 64): 10.0})
 
+    def test_cr_only_capture_is_parsed(self):
+        data = (
+            "# tool=cuda_stride_sweep version=1\r# label=GPU\r"
+            "section,span_bytes,stride_bytes,mreads_per_s\r"
+            "sweep,1024,64,10\r"
+        )
+        with patch("builtins.open", side_effect=lambda *args, newline: io.StringIO(data, newline=newline)):
+            self.assertEqual(load("capture.csv")[1], {(1024, 64): 10.0})
+
     def test_concatenated_runs_are_not_pooled(self):
         def capture(clock, rate):
             return (
