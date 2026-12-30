@@ -61,7 +61,7 @@ def main():
         checks.append({'property_offset': hex(offset), 'name': name})
     records = []
     names = snapshots.keys() | {path.name.removesuffix('.rea.json') for path in REA.glob('_nv*.rea.json')}
-    for name in sorted(names):
+    for name in sorted(names, key=lambda name: name + '.rea.json'):
         path = REA / (name + '.rea.json')
         data, digest = snapshot(name)
         records.append({'function': data['normalized_result']['procedure']['name'], 'evidence_id': data['evidence_id'], 'file': str(path.relative_to(ROOT)), 'sha256': digest})
