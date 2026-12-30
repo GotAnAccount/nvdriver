@@ -34,7 +34,7 @@ def main(argv=None):
     for path in (args.left, args.right):
         try:
             receipts.append(binary_digests(path))
-        except (OSError, ValueError) as error:
+        except (OSError, RecursionError, ValueError) as error:
             parser.error(f"{path}: {error}")
     left, right = receipts
     for role in left:

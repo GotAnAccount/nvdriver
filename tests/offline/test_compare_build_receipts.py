@@ -37,3 +37,19 @@ class CompareBuildReceiptsTest(unittest.TestCase):
                         self.assertIn(f"{right}: {message}", result.stderr)
                     else:
                         self.assertIn(message, result.stdout)
+
+    def test_excessively_nested_receipt_is_invalid_input(self):
+        artifacts = {"module": {"sha256": "a" * 64}, "rust_object": {"sha256": "b" * 64}}
+        with tempfile.TemporaryDirectory() as tmp:
+            left = Path(tmp) / "left.json"
+            right = Path(tmp) / "right.json"
+            left.write_text(json.dumps({"schema": 1, "artifacts": artifacts}), encoding="utf-8")
+            right.write_text("[" * 1100 + "0" + "]" * 1100, encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), str(left), str(right)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, "")
+            self.assertIn(f"{right}: ", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
