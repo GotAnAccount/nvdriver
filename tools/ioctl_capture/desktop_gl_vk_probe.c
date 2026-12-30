@@ -1038,6 +1038,8 @@ static int test_vulkan(const char *expect_renderer)
         props.deviceName[sizeof(props.deviceName) - 1] = '\0';
         printf("vk_device[%u]=%s vendor=0x%04x device=0x%04x type=%u\n",
                i, props.deviceName, props.vendorID, props.deviceID, props.deviceType);
+        if (i == 0 && props.deviceName[0] != '\0')
+            snprintf(reported_name, sizeof(reported_name), "%s", props.deviceName);
         if (chosen || (expect_renderer && strstr(props.deviceName, expect_renderer) == NULL))
             continue;
         name_matched = 1;
