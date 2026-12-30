@@ -9,11 +9,12 @@ SCRIPT = Path(__file__).resolve().parents[2] / "tools/test_kernel_unit.sh"
 
 
 class KernelUnitSummaryTests(unittest.TestCase):
-    def test_report_and_unchanged_verdict(self):
+    def test_report_and_verdict(self):
         report = SCRIPT.read_text().split('cat "$out"/log.*\n', 1)[1]
         for name, shards, total, status, ran, ignored, verdict in (
-            ("mixed", [(2, 0, 0), (1, 0, 2)], 5, 0, 3, 2, 0),
-            ("ignored", [(0, 0, 3)], 3, 0, 0, 3, 0),
+            ("complete", [(3, 0, 0)], 3, 0, 3, 0, 0),
+            ("mixed", [(2, 0, 0), (1, 0, 2)], 5, 0, 3, 2, 1),
+            ("ignored", [(0, 0, 3)], 3, 0, 0, 3, 1),
             ("missing", [None], 3, 0, 0, 0, 1),
             ("failed", [(1, 1, 1)], 3, 1, 2, 1, 1),
         ):

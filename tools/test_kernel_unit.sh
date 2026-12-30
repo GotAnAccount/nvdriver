@@ -46,12 +46,12 @@ done
 status=0
 for pid in $pids; do wait "$pid" || status=1; done
 cat "$out"/log.*
-# Every listed test must be accounted for, including tests libtest ignored.
+# Every listed test must have run: ignored tests are reported separately and fail the gate.
 counts=$(sed -n 's/^test result: [A-Za-z]*\. \([0-9]*\) passed; \([0-9]*\) failed; \([0-9]*\) ignored;.*/\1 \2 \3/p' "$out"/log.* |
     awk '{ ran += $1 + $2; ignored += $3 } END { print ran + 0, ignored + 0 }')
 read -r ran ignored <<EOF
 $counts
 EOF
 echo "kernel unit tests: $ran of $total run, $ignored ignored in $shards processes"
-[ "$((ran + ignored))" -eq "$total" ] || status=1
+[ "$ran" -eq "$total" ] || status=1
 exit "$status"
