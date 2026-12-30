@@ -45,7 +45,15 @@ class ParserReportReadTests(unittest.TestCase):
             key = hashlib.sha256(payload).hexdigest() + ".image"
             valid_row = f'{{"key": "{key}", "dcb": {{"ok": false}}}}\n'
             existing = b'{"previous": true}\n'
-            for bad_row, message in (('{"key":', "invalid JSON"), ("null", "expected a JSON object")):
+            bad_rows = (
+                ('{"key":', "invalid JSON"),
+                ("null", "expected a JSON object"),
+                ('{"dcb": {"ok": false}}', "missing or non-string key"),
+                (f'{{"key": ["{key}"]}}', "missing or non-string key"),
+                ("[" * 100000, "JSON nesting too deep"),
+                ("1" * 5000, "invalid JSON value"),
+            )
+            for bad_row, message in bad_rows:
                 with self.subTest(bad_row=bad_row):
                     replay.write_text(valid_row + bad_row + "\n")
                     report.write_bytes(existing)

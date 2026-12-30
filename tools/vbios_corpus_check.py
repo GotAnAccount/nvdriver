@@ -818,7 +818,7 @@ def main(argv=None):
     if any(c in PARSER_CHECKS for c in checks):
         if a.parser_jsonl:
             try:
-                src = Path(a.parser_jsonl).read_text()
+                src = Path(a.parser_jsonl).read_text(encoding="utf-8")
             except (OSError, UnicodeError) as exc:
                 ap.error(f"cannot read parser output {a.parser_jsonl}: {exc}")
         else:
@@ -845,9 +845,15 @@ def main(argv=None):
                     r = json.loads(line)
                 except json.JSONDecodeError as exc:
                     ap.error(f"{source}:{lineno}:{exc.colno}: invalid JSON: {exc.msg}")
+                except RecursionError:
+                    ap.error(f"{source}:{lineno}: JSON nesting too deep")
+                except ValueError as exc:
+                    ap.error(f"{source}:{lineno}: invalid JSON value: {exc}")
                 if not isinstance(r, dict):
                     ap.error(f"{source}:{lineno}: expected a JSON object")
-                key = r.pop("key")
+                key = r.pop("key", None)
+                if not isinstance(key, str):
+                    ap.error(f"{source}:{lineno}: missing or non-string key")
                 if key in parser:
                     ap.error(f"{source}:{lineno}: duplicate parser result for {key!r}")
                 parser[key] = r
