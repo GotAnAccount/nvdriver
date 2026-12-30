@@ -35,7 +35,9 @@ def parse(raw):
         # Both the record and malformed-prefix patterns require this literal.
         if "provenance v" not in line:
             continue
-        message = re.sub(r"^\s*(?:\[\s*[0-9]+\.[0-9]+\]\s*)?", "", line)
+        # Only kernel-owned headers are stripped: journalctl's syslog header and
+        # 'kernel: ' tag, then an optional dmesg timestamp. Other prefixes are quoted text.
+        message = re.sub(r"^\s*(?:[A-Z][a-z]{2} +[0-9]{1,2} [0-9:]{8} \S+ )?(?:kernel: )?(?:\[\s*[0-9]+\.[0-9]+\]\s*)?", "", line)
         match = PREFIX.match(message)
         if not match:
             if re.match(r"nvidia_rs\b.*\bprovenance v[12]\b", message):

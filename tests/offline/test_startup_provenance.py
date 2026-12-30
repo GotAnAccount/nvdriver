@@ -126,6 +126,14 @@ class ProvenanceTests(unittest.TestCase):
                 self.assertEqual(parse("\n".join(quotes)), [])
                 self.assertEqual(parse("\n".join(capture + quotes)), expected)
 
+    def test_journalctl_kernel_prefix_is_accepted_and_truncated_record_is_not(self):
+        for head in ("kernel: ", "Dec 30 10:00:00 geodd03 kernel: "):
+            with self.subTest(head=head):
+                journal = [head + line for line in lines_v2()]
+                self.assertEqual(parse("\n".join(journal)), parse("\n".join(lines_v2())))
+                with self.assertRaisesRegex(ValueError, "malformed provenance"):
+                    parse("\n".join(lines() + [head + PREFIX + "provenance v1 "]))
+
     def test_truncated_record_is_not_silently_ignored(self):
         for tail in (PREFIX + "provenance v1 ", PREFIX + "provenance v1", "nvidia_rs broken: provenance v1 begin"):
             with self.assertRaisesRegex(ValueError, "malformed provenance"):
