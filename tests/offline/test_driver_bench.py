@@ -147,6 +147,21 @@ class DriverBenchTest(unittest.TestCase):
         self.assertEqual(rows["d2d_gbps"], (None, "different workloads"))
         self.assertEqual(rows["init_us"], (0.5, "better"))
 
+    def test_combined_keeps_raw_bandwidth_without_transfer_sizes(self):
+        stock = capture("nvidia", {"d2d_gbps": samples([10] * 5), "init_us": samples([10] * 5)})
+        candidate = capture("nvidia_rs", {"d2d_gbps": samples([20] * 5), "init_us": samples([5] * 5)})
+        bundle = {"schema": 1, "runs": [stock, candidate],
+                  "comparison": bench.comparison_context(stock, candidate)}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pair.json").write_text(json.dumps(bundle))
+            combined = results_table.render_combined(list(results_table.read_bundles(root)))
+        stock_run, candidate_run = stock["metrics"]["d2d_gbps"], candidate["metrics"]["d2d_gbps"]
+        stock_cell = bench.human_value(stock_run["stats"]["median"], stock_run["unit"])
+        candidate_cell = bench.human_value(candidate_run["stats"]["median"], candidate_run["unit"])
+        self.assertIn(f"<td>{stock_cell}</td><td>{candidate_cell}</td>", combined)
+        self.assertIn("different workloads", combined)
+
     def test_second_context_failure_is_reported(self):
         class FakeCuda:
             def __init__(self, *args):
