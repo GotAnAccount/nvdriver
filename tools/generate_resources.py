@@ -81,6 +81,9 @@ def publish_outputs(outputs):
             for candidate, destination, _ in staged:
                 os.replace(candidate, destination)
         except BaseException as error:
+            # Retain every pending backup before restoring anything, so an interrupt
+            # during restoration cannot delete a copy that is still needed.
+            keep.update(candidate.parent for candidate, _, _ in staged if not candidate.exists())
             for candidate, destination, backup in reversed(staged):
                 if candidate.exists():
                     continue
@@ -90,12 +93,13 @@ def publish_outputs(outputs):
                     else:
                         os.replace(backup, destination)
                 except OSError as rollback_error:
-                    keep.add(candidate.parent)
                     diagnose(
                         error,
                         f'Could not restore {destination}: {rollback_error}; '
                         f'recovery directory: {candidate.parent}',
                     )
+                else:
+                    keep.discard(candidate.parent)
             raise
     finally:
         try:

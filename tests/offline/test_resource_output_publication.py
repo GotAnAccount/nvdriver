@@ -124,6 +124,27 @@ class ResourceOutputPublicationTests(unittest.TestCase):
             f"Could not restore {self.rust}: {recovery_error}; recovery directory: {recovery}",
         )
 
+    def test_interrupted_rollback_retains_backup(self):
+        self.rust.write_bytes(b"old Rust")
+        replace = os.replace
+        failure = OSError("report replacement failed")
+
+        def interrupt_restore(source, destination):
+            if destination == self.report:
+                raise failure
+            if destination == self.rust and source.name == "previous":
+                raise KeyboardInterrupt
+            replace(source, destination)
+
+        with (patch("os.replace", side_effect=interrupt_restore),
+              self.assertRaises(KeyboardInterrupt)):
+            self.generate()
+
+        recovery, = self.root.rglob(".resources-*")
+        self.assertEqual((recovery / "previous").read_bytes(), b"old Rust")
+        self.assertEqual(self.rust.read_bytes(), b"new rust")
+        self.assertEqual(self.report.read_bytes(), b"old report")
+
     def test_cleanup_error_does_not_mask_publication_error(self):
         failure = OSError("publication failed")
         stderr = io.StringIO()
