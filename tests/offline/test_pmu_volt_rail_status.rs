@@ -4579,7 +4579,8 @@ fn a_tick_without_a_power_reading_takes_the_clock_to_the_floor() {
             ask(|asked| asked.gpc_ndiv = ndiv);
             seconds(io, &mut run, 1);
         }
-        assert!(io.registers.gpc_writes.iter().all(|(ndiv, _)| *ndiv <= 74), "{:?}", io.registers.gpc_writes);
+        let writes = &io.registers.gpc_writes;
+        assert!(writes.iter().all(|(ndiv, _)| *ndiv <= 74), "{writes:?}");
     });
 }
 
@@ -4661,7 +4662,8 @@ fn a_missed_pwm_read_after_a_halt_cannot_raise_the_clock_on_the_idle_rail() {
         io.registers.fail_read_once = Some(VID0_PWM_0);
         halt_on_message_ack(io, &mut run);
         assert_eq!(io.registers.fail_read_once, None);
-        assert!(io.registers.gpc_writes.iter().all(|(ndiv, _)| *ndiv <= 74), "{:?}", io.registers.gpc_writes);
+        let writes = &io.registers.gpc_writes;
+        assert!(writes.iter().all(|(ndiv, _)| *ndiv <= 74), "{writes:?}");
         assert_eq!(run.tick_aux.wake_fallback_cap, 74);
         assert_eq!(io.registers.gpc_ndiv(), 74);
     });
@@ -4698,7 +4700,8 @@ fn thermal_recovery_checks_the_failed_transport_rail_without_a_saved_cap() {
         io.set_synced_uv(650_000);
         let ceiling = 172u16.min(run.tick_aux.wake_fallback_cap);
         let failed = io.state.transport.borrow().has_failed();
-        assert_eq!(thermal_pwm_ceiling(&mut io.registers, run.boot_volt_cap, failed, ceiling, 74), 74);
+        let capped = thermal_pwm_ceiling(&mut io.registers, run.boot_volt_cap, failed, ceiling, 74);
+        assert_eq!(capped, 74);
     });
 }
 

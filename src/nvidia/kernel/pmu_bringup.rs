@@ -4646,7 +4646,11 @@ fn run_runtime_engines(
                                             #[cfg(not(nv_rs_edu_guest))]
                                             {
                                                 eff_max = thermal_pwm_ceiling(
-                                                    regs, boot_volt_cap, transport_has_failed(parts_ptr), eff_max, st.cur_gpc_ndiv,
+                                                    regs,
+                                                    boot_volt_cap,
+                                                    transport_has_failed(parts_ptr),
+                                                    eff_max,
+                                                    st.cur_gpc_ndiv,
                                                 );
                                             }
                                             if effective_pl_mw != 0 && tick_aux.applied_gpc_ndiv > 0 {
@@ -4958,7 +4962,11 @@ fn run_runtime_engines(
                                                     // P8 until the PMU confirms the voltage.
                                                     #[cfg(not(nv_rs_edu_guest))]
                                                     volt_up_ok = active_pwm_allows_retune(
-                                                        regs, boot_volt_cap, volt_up_ok, transport_has_failed(parts_ptr), eff_pl_gpc,
+                                                        regs,
+                                                        boot_volt_cap,
+                                                        volt_up_ok,
+                                                        transport_has_failed(parts_ptr),
+                                                        eff_pl_gpc,
                                                         &mut tick_aux.wake_fallback_cap,
                                                     );
                                                     if volt_raised
