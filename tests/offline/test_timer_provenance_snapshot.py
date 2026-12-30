@@ -43,7 +43,7 @@ class TimerProvenanceSnapshotTests(unittest.TestCase):
             with patch.dict(main.__globals__, ROOT=root, SOURCE=root, REA=rea):
                 with self.assertRaises(FileNotFoundError) as missing:
                     main()
-            self.assertEqual(missing.exception.filename, str(path))
+            self.assertEqual(Path(missing.exception.filename), path)
             stale.unlink()
             path.write_bytes(original)
             (rea / "_nv049808rm-extra.rea.json").write_bytes(original)
