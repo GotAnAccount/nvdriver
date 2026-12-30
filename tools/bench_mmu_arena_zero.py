@@ -50,6 +50,7 @@ def validate_reduction(b,c):
  if b['writes']-c['writes']!=63*c['tables']:
   raise ValueError('unexpected write count reduction')
 
+
 def _run_cargo_build(cmd, cwd):
  with termination_as_exit():
   run_process_group(cmd, cwd=cwd, stdout=subprocess.DEVNULL, check=True, timeout=CARGO_BUILD_TIMEOUT)

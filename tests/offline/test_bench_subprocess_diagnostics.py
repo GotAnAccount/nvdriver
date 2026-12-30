@@ -100,6 +100,17 @@ class BenchSubprocessTerminationTests(unittest.TestCase):
             bench.run_in_process_group([sys.executable, "-c", child], timeout=5, stderr=subprocess.PIPE)
         self.assertEqual(caught.exception.stderr, "before\non-term\n")
 
+    def test_captured_output_keeps_only_the_newest_bytes(self):
+        child = (
+            "import sys\n"
+            f"sys.stdout.write('a' * {bench.DIAG_BYTES}); sys.stdout.write('tail')\n"
+            "sys.exit(3)\n"
+        )
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            bench.run_in_process_group([sys.executable, "-c", child], timeout=30, stdout=subprocess.PIPE)
+        self.assertEqual(len(caught.exception.output), bench.DIAG_BYTES)
+        self.assertTrue(caught.exception.output.endswith("tail"))
+
 
 if __name__ == "__main__":
     unittest.main()

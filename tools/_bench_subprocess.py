@@ -14,6 +14,7 @@ CARGO_BUILD_TIMEOUT = 300
 BENCH_TIMEOUT = 120
 TOOL_TIMEOUT = 30
 TERM_GRACE = 5.0
+DIAG_BYTES = 1 << 20  # Newest bytes kept from each piped stream.
 
 
 def _wait_leader_unreaped(pid, timeout):
@@ -89,7 +90,9 @@ def _wait_and_drain_unreaped(proc, cmd, timeout, captured):
                 except OSError:
                     data = b""
                 if data:
-                    captured[key.data].extend(data)
+                    buffer = captured[key.data]
+                    buffer.extend(data)
+                    del buffer[:-DIAG_BYTES]
                 else:
                     sel.unregister(key.fileobj)
                     key.fileobj.close()
