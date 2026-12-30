@@ -1098,6 +1098,7 @@ int main(void)
         )
         harness = r"""
 #include <assert.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -1108,8 +1109,11 @@ typedef uint32_t u32;
 #define NV0073_CMD_SPECIFIC_SET_OD_PACKET 0x00730288U
 #define NVC370_CMD_GET_CHANNEL_INFO 0xc3700104U
 #define pr_warn_ratelimited(fmt, head, avi, gcp) (warnings++, warned[0] = (head), warned[1] = (avi), warned[2] = (gcp))
+#define kms_fail(rc, fmt, arg) (fails++, fail_rc = (int)(rc), fail_arg = (arg))
 #define usleep_range(a, b) ((void)++poll_delays)
 struct nv_rs_kms_device { u32 h_client; struct { u32 core_channel_class; } caps; };
+static int fail_rc;
+static u32 fails, fail_arg;
 static u32 warnings, warned[3], polls, idle_after, status, npkt;
 static u32 poll_delays;
 static u32 pkt_status[2]; /* RM status of the AVI and the GCP packet */
@@ -1141,12 +1145,15 @@ int main(void)
     u8 sum = 0;
 
     idle_after = 3U;
-    assert(kms_wait_core_idle_gsp(&dev) && polls == 4U && poll_delays == 3U);
+    assert(kms_wait_core_idle_gsp(&dev) && polls == 4U && poll_delays == 3U && !fails);
     polls = 0; poll_delays = 0; idle_after = ~0U;
     assert(!kms_wait_core_idle_gsp(&dev) && polls == 250U && poll_delays == 250U);
+    /* The timeout is logged once, with the last state that RM reported. */
+    assert(fails == 1U && fail_rc == -ETIMEDOUT && fail_arg == 2U);
     /* A failed query must not accept an idle value in its output buffer. */
     polls = 0; poll_delays = 0; idle_after = 0; status = 0x56U;
     assert(!kms_wait_core_idle_gsp(&dev) && polls == 1U && poll_delays == 0U);
+    assert(fails == 2U && fail_rc == 0x56 && fail_arg == 0x56U);
 
     status = 0;
     kms_send_hdmi_packets_gsp(&dev, 0x400U, 2U);
