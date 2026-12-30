@@ -304,11 +304,14 @@ class PreflightTest(unittest.TestCase):
 
     def test_inactive_or_conflicting_kernel_release_is_not_verified(self):
         self.prepared()
-        inactive = {
+        unverified = {
             "commented": '/* #define UTS_RELEASE "6.12-old"\n */\n// #define UTS_RELEASE "6.12-old"\n',
             "if0": '#if 0\n#define UTS_RELEASE "6.12-old"\n#endif\n',
+            "if_feature": '#if FEATURE\n#define UTS_RELEASE "6.12-test"\n#endif\n',
+            "else_branch": '#ifdef CONFIG_X\n#define UTS_RELEASE "6.12-old"\n#else\n'
+                           '#define UTS_RELEASE "6.12-test"\n#endif\n',
         }
-        for name, text in inactive.items():
+        for name, text in unverified.items():
             with self.subTest(case=name):
                 self.put(self.build, "include/generated/utsrelease.h", text)
                 report = self.report(release="6.12-test")
@@ -319,6 +322,7 @@ class PreflightTest(unittest.TestCase):
                  '#define UTS_RELEASE "6.12-test"\n')
         report = self.report(release="6.12-test")
         self.assertEqual(report["observed_build_blockers"], [])
+        self.assertFalse(any("UTS_RELEASE unavailable" in x for x in report["warnings"]))
         self.put(self.build, "include/generated/utsrelease.h",
                  '#define UTS_RELEASE "6.12-test"\n#define UTS_RELEASE "6.12-other"\n')
         report = self.report(release="6.12-test")

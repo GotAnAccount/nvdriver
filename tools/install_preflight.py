@@ -38,26 +38,22 @@ def read_text(path):
 
 
 def uts_release_values(text):
-    """Distinct UTS_RELEASE strings defined outside comments and `#if 0` regions."""
+    """Distinct UTS_RELEASE strings defined at top level, outside comments and any conditional."""
     text = re.sub(r"\\\n", "", text)
     text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n") or " ", text, flags=re.S)
     text = re.sub(r"//[^\n]*", "", text)
     values = set()
-    stack = []  # one entry per open #if: True while that branch is inactive (#if 0)
+    depth = 0  # open #if blocks; a define inside any of them is not verified
     for line in text.splitlines():
         m = re.match(r"\s*#\s*(\w+)\s*(.*)", line)
         if not m:
             continue
         kw, arg = m[1], m[2].strip()
         if kw in ("if", "ifdef", "ifndef"):
-            stack.append(kw == "if" and arg == "0")
-        elif kw in ("elif", "else"):
-            if stack:
-                stack[-1] = False
+            depth += 1
         elif kw == "endif":
-            if stack:
-                stack.pop()
-        elif kw == "define" and not any(stack):
+            depth = max(depth - 1, 0)
+        elif kw == "define" and depth == 0:
             define = re.match(r'UTS_RELEASE\s+"([^"]+)"\s*$', arg)
             if define:
                 values.add(define[1])
