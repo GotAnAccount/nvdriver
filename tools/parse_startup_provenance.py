@@ -37,7 +37,7 @@ def parse(raw):
             continue
         # Only kernel-owned headers are stripped: journalctl's syslog header and
         # 'kernel: ' tag, then an optional dmesg timestamp. Other prefixes are quoted text.
-        message = re.sub(r"^\s*(?:[A-Z][a-z]{2} +[0-9]{1,2} [0-9:]{8} \S+ )?(?:kernel: )?(?:\[\s*[0-9]+\.[0-9]+\]\s*)?", "", line)
+        message = re.sub(r"^\s*(?:(?:[A-Z][a-z]{2} +[0-9]{1,2} [0-9:]{8}(?:\.[0-9]+)?|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}(?:\.[0-9]+)?(?:[+-][0-9]{2}:?[0-9]{2}|Z)?) \S+ |\[\s*[0-9]+\.[0-9]+\] \S+ kernel: )?(?:kernel: )?(?:\[\s*[0-9]+\.[0-9]+\]\s*)?", "", line)
         match = PREFIX.match(message)
         if not match:
             if re.match(r"nvidia_rs\b.*\bprovenance v[12]\b", message):
