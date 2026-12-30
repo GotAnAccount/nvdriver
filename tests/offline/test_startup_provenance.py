@@ -94,7 +94,7 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(old["firmware"], {})
         self.assertTrue(new["capture_complete"])
         self.assertEqual(set(new["firmware"]), {"0", "1"})
->
+
     def test_v2_duplicate_and_reverse_order_distinct_ids(self):
         first = lines_v2()
         duplicate = [x.replace("0d:00.0", "0e:00.0") for x in first]
