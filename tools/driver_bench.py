@@ -1464,6 +1464,13 @@ def comparison_context(a, b):
             "llm_mismatches": sorted(llm_workload_differences(a, b) & {"cuda", "vulkan"})}
 
 
+def unknown_readback_footprint(name, entry):
+    # A managed readback run without its byte count or page size cannot be ranked.
+    if name != "managed_cpu_readback_us" or not entry:
+        return False
+    return any(None in (row.get("bytes"), row.get("page_bytes")) for row in entry["trials"] if "value" in row)
+
+
 def metric_comparison(a, b, min_effect, context=None):
     context = comparison_context(a, b) if context is None else context
     differing_llm = tuple(f"llm_{backend}_" for backend in context["llm_mismatches"])
@@ -1483,9 +1490,9 @@ def metric_comparison(a, b, min_effect, context=None):
         footprints = [{(row.get("bytes"), row.get("page_bytes"))
                        for row in entry["trials"] if "value" in row}
                       for entry in (left, right)]
-        unknown_readback_workload = name == "managed_cpu_readback_us" and any(
-            None in footprint for footprint in footprints[0]
-        )
+        # Only the stock side is checked: an unknown candidate footprint already
+        # makes footprints[0] != footprints[1] below.
+        unknown_readback_workload = unknown_readback_footprint(name, left)
         if (unknown_readback_workload or context["hardware_mismatch"] or name.startswith(differing_llm)
                 or footprints[0] != footprints[1] or len(footprints[0]) != 1):
             rows[name] = (None, "different workloads")
