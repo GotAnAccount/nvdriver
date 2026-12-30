@@ -42,6 +42,14 @@ class FirmwareTraceMapInputTest(unittest.TestCase):
                     "\n".join(map(json.dumps, rows)), "conflicting export rows for _nv043236rm"
                 )
 
+    def test_float_and_integer_values_conflict_in_either_order(self):
+        as_float = dict(self.row, ELF_st_value=4096.0)
+        for rows in ((as_float, self.row), (self.row, as_float)):
+            with self.subTest(rows=rows):
+                self.assert_rejected(
+                    "\n".join(map(json.dumps, rows)), "conflicting export rows for _nv043236rm"
+                )
+
     def test_identical_rows_allow_lookup_to_reach_next_milestone(self):
         line = json.dumps(self.row)
         self.assert_rejected(f"{line}\n{line}", "missing export row for _nv043182rm")

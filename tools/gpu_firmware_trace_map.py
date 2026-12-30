@@ -36,6 +36,7 @@ def main(argv=None) -> None:
     export_dir = find_export_dir(args.export_dir)
     export_map = export_dir / 'original-symbol-export-map.jsonl'
     source = {}
+    canonical = {}
     conflicts = set()
     with export_map.open(encoding='utf-8') as stream:
         for line_number, line in enumerate(stream, 1):
@@ -48,8 +49,11 @@ def main(argv=None) -> None:
             if not isinstance(row, dict) or not isinstance(row.get('name'), str):
                 raise SystemExit(f'{export_map}:{line_number}: expected an export row with a symbol name')
             name = row['name']
-            if source.setdefault(name, row) != row:
+            # Compare JSON text, not dict values: Python treats 4096.0 and 4096 as equal.
+            text = json.dumps(row, sort_keys=True)
+            if canonical.setdefault(name, text) != text:
                 conflicts.add(name)
+            source.setdefault(name, row)
     acr = _fields('arg2 ACR', [(0x37b, 8, 'alternate/disabled route gate'), (0x37f, 8, 'bootstrap owner policy input'), (0x381, 8, 'client route policy input'), (0x385, 8, 'WPR descriptor policy'), (0x386, 8, 'shadow allocation policy'), (0x387, 8, 'request attributes/shared-header policy'), (0x388, 8, 'bootstrap owner policy input'), (0x391, 8, 'WPR gather branch'), (0x392, 8, 'address-space/alignment policy'), (0x394, 32, 'WPR descriptor region policy'), (0x398, 32, 'region count/mode admission'), (0x3b8, 32, 'allocation stage marker'), (0x510, 8, 'region allocation stage flag')])
     lsfm = _fields('arg2 LSFM', [(0x190, 8, 'normal(0)/alternate(1) protocol route'), (0x192, 16, 'constructed client count'), (0x194, 32, 'aggregate logical bytes'), (0x198, 32, 'excluded client mask'), (0x19c, 32, 'parent state reset field'), (0x1b0, 16, 'shared object count')])
     falcon = _fields('arg2 Falcon', [(0x3a2, 8, 'lazy-bootstrap policy source'), (0x3a4, 8, 'image GPU-address source branch'), (0x3a5, 8, 'context policy saved/restored by028470'), (0x3a7, 8, 'client included flag; temporarily cleared by028470'), (0x3aa, 8, 'policy flag; temporarily cleared by028470'), (0x3b1, 8, 'wait/teardown route flag'), (0x560, 32, 'DMA context selector'), (0x581, 8, 'state prerequisite flag'), (0x582, 8, 'bootstrap busy admission flag'), (0x5ec, 32, 'engine type tag'), (0x608, 32, 'LSF client ID'), (0x628, 8, 'bootstrap temporary state flag'), (0x638, 8, 'bootstrap temporary state flag'), (0x648, 64, 'owned VM pointer; record identity only'), (0x650, 32, 'ISA route1=Falcon,2/3=RISC-V')])
