@@ -21,11 +21,13 @@ class RootMigrationSourceTests(unittest.TestCase):
         self.secondary = root / "secondary"
         analysis = root / "analysis"
         self.reference = analysis / "reference" / f"open-gpu-kernel-modules-{ORACLE.EXPECTED_RELEASE}"
-        self.enterContext(patch.dict(os.environ, {
+        patcher = patch.dict(os.environ, {
             "NV_RS_OPEN_GPU_SRC": str(self.primary),
             "OPEN_GPU_ROOT": str(self.secondary),
             "NV_RS_ANALYSIS_ROOT": str(analysis),
-        }, clear=True))
+        }, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def checkout(self, root, release, *, source=True):
         root.mkdir(parents=True, exist_ok=True)
