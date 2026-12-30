@@ -19,6 +19,8 @@ class BenchSubprocessDiagnosticsTests(unittest.TestCase):
     def setUp(self):
         self.proc = mock.Mock(returncode=23)
         self.proc.stdin = None
+        self.proc.stdout = mock.Mock(closed=False)
+        self.proc.stderr = mock.Mock(closed=False)
         self.selector = mock.MagicMock()
         patches = (
             mock.patch.object(bench.subprocess, "Popen", return_value=self.proc),
@@ -41,6 +43,15 @@ class BenchSubprocessDiagnosticsTests(unittest.TestCase):
             ["synthetic-bench"], timeout=8, stdout=subprocess.PIPE, stderr=subprocess.PIPE
         )
 
+    def assert_both_streams_registered(self):
+        self.assertEqual(
+            self.selector.register.call_args_list,
+            [
+                mock.call(self.proc.stdout, bench.selectors.EVENT_READ, "stdout"),
+                mock.call(self.proc.stderr, bench.selectors.EVENT_READ, "stderr"),
+            ],
+        )
+
     def test_timeout_preserves_partial_text_and_original_timeout(self):
         self.selector.get_map.return_value = True
         self.selector.select.side_effect = [[(self.out, 1), (self.err, 1)], [(self.out, 1)], []]
@@ -53,6 +64,7 @@ class BenchSubprocessDiagnosticsTests(unittest.TestCase):
         self.assertEqual(caught.exception.timeout, 8)
         self.assertEqual(caught.exception.stdout, "café")
         self.assertEqual(caught.exception.stderr, "error: \ufffd")
+        self.assert_both_streams_registered()
         bench._terminate_process_group.assert_called_once()
         self.assertIs(bench._terminate_process_group.call_args.args[0], self.proc)
 
@@ -68,6 +80,7 @@ class BenchSubprocessDiagnosticsTests(unittest.TestCase):
         self.assertEqual(caught.exception.returncode, 23)
         self.assertEqual(caught.exception.stdout, "partial")
         self.assertEqual(caught.exception.stderr, "failure")
+        self.assert_both_streams_registered()
         self.proc.wait.assert_called_once_with()
         bench._terminate_process_group.assert_not_called()
 
