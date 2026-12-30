@@ -1611,14 +1611,26 @@ def _without_source_lines(value):
 
 
 def _json_equal(left, right) -> bool:
-    """Compare JSON values without treating booleans as numbers."""
-    if isinstance(left, bool) != isinstance(right, bool):
-        return False
-    if isinstance(left, dict) and isinstance(right, dict):
-        return left.keys() == right.keys() and all(_json_equal(left[key], right[key]) for key in left)
-    if isinstance(left, list) and isinstance(right, list):
-        return len(left) == len(right) and all(_json_equal(a, b) for a, b in zip(left, right))
-    return left == right
+    """Compare JSON values without treating booleans as numbers.
+
+    Uses an explicit work stack so deeply nested values do not exhaust the recursion limit.
+    """
+    pending = [(left, right)]
+    while pending:
+        a, b = pending.pop()
+        if isinstance(a, bool) != isinstance(b, bool):
+            return False
+        if isinstance(a, dict) and isinstance(b, dict):
+            if a.keys() != b.keys():
+                return False
+            pending.extend((a[key], b[key]) for key in a)
+        elif isinstance(a, list) and isinstance(b, list):
+            if len(a) != len(b):
+                return False
+            pending.extend(zip(a, b))
+        elif a != b:
+            return False
+    return True
 
 
 def semantic_diff(old: dict, new: dict) -> dict:

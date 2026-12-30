@@ -19,6 +19,24 @@ class LedgerFieldPresenceTests(unittest.TestCase):
                 self.assertEqual(result["verification_changed"][0]["fields"], ["details"])
                 self.assertEqual(set(result["summary_changed"]), {"summary", "totals"})
 
+    def test_deeply_nested_equal_details_do_not_exhaust_recursion(self):
+        source = Path(__file__).resolve().parents[2] / "tools/build_parity_ledger.py"
+        compare = runpy.run_path(str(source))["semantic_diff"]
+        row = {"domain": "fixture", "id": "sample"}
+
+        def nest(leaf, depth=5000):
+            value = leaf
+            for _ in range(depth):
+                value = [value]
+            return value
+
+        old = {"summary": {}, "totals": {}, "entries": [{**row, "details": nest(1)}]}
+        new = {"summary": {}, "totals": {}, "entries": [{**row, "details": nest(1)}]}
+        self.assertEqual(compare(old, new)["verification_changed"], [])
+        changed = {"summary": {}, "totals": {}, "entries": [{**row, "details": nest(True)}]}
+        result = compare(old, changed)
+        self.assertEqual(result["verdict"], "semantic")
+
     def test_explicit_null_verification_is_distinct_from_absent_field(self):
         source = Path(__file__).resolve().parents[2] / "tools/build_parity_ledger.py"
         compare = runpy.run_path(str(source))["semantic_diff"]
