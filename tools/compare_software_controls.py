@@ -182,6 +182,8 @@ def read_capture(path, data):
         raise SystemExit(f"{path}:{error.lineno}:{error.colno}: {error.msg}") from None
     except UnicodeDecodeError as error:
         raise SystemExit(f"{path}: invalid UTF-8 at byte offset {error.start}: {error.reason}") from None
+    except RecursionError:
+        raise SystemExit(f"{path}: JSON nesting is too deep") from None
 
 
 def main(argv=None):

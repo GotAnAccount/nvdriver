@@ -47,3 +47,21 @@ class ControlJSONErrors(unittest.TestCase):
                 self.assertIn(f"{inputs[malformed_arm]}:3:5: Unterminated string", result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertEqual(report.read_text(encoding="utf-8"), "previous report\n")
+
+    def test_excessively_nested_capture_identifies_the_input_and_preserves_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original, rust, report = (root / name for name in ("original.json", "rust.json", "report.json"))
+            original.write_text('{"records": []}\n', encoding="utf-8")
+            rust.write_text("[" * 1100 + "0" + "]" * 1100, encoding="utf-8")
+            report.write_text("previous report\n", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "--original", str(original),
+                 "--rust", str(rust), "--out", str(report)],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertIn(f"{rust}: JSON nesting is too deep", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertEqual(report.read_text(encoding="utf-8"), "previous report\n")
