@@ -302,6 +302,29 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(report["observed_build_blockers"], [])
         self.assertTrue(any("UTS_RELEASE unavailable" in x for x in report["warnings"]))
 
+    def test_inactive_or_conflicting_kernel_release_is_not_verified(self):
+        self.prepared()
+        inactive = {
+            "commented": '/* #define UTS_RELEASE "6.12-old"\n */\n// #define UTS_RELEASE "6.12-old"\n',
+            "if0": '#if 0\n#define UTS_RELEASE "6.12-old"\n#endif\n',
+        }
+        for name, text in inactive.items():
+            with self.subTest(case=name):
+                self.put(self.build, "include/generated/utsrelease.h", text)
+                report = self.report(release="6.12-test")
+                self.assertEqual(report["observed_build_blockers"], [])
+                self.assertTrue(any("UTS_RELEASE unavailable" in x for x in report["warnings"]))
+        self.put(self.build, "include/generated/utsrelease.h",
+                 '/* #define UTS_RELEASE "6.12-old"\n */\n#if 0\n#define UTS_RELEASE "6.12-dead"\n#endif\n'
+                 '#define UTS_RELEASE "6.12-test"\n')
+        report = self.report(release="6.12-test")
+        self.assertEqual(report["observed_build_blockers"], [])
+        self.put(self.build, "include/generated/utsrelease.h",
+                 '#define UTS_RELEASE "6.12-test"\n#define UTS_RELEASE "6.12-other"\n')
+        report = self.report(release="6.12-test")
+        self.assertEqual(report["observed_build_blockers"], [])
+        self.assertTrue(any("Multiple active UTS_RELEASE" in x for x in report["warnings"]))
+
     def test_inaccessible_chipset_gsp_is_reported_without_hiding_other_files(self):
         nested = self.fw / "nvidia/ga102/gsp"
         nested.mkdir(parents=True)

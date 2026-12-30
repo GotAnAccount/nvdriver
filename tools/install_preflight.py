@@ -37,6 +37,33 @@ def read_text(path):
         return None
 
 
+def uts_release_values(text):
+    """Distinct UTS_RELEASE strings defined outside comments and `#if 0` regions."""
+    text = re.sub(r"\\\n", "", text)
+    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n") or " ", text, flags=re.S)
+    text = re.sub(r"//[^\n]*", "", text)
+    values = set()
+    stack = []  # one entry per open #if: True while that branch is inactive (#if 0)
+    for line in text.splitlines():
+        m = re.match(r"\s*#\s*(\w+)\s*(.*)", line)
+        if not m:
+            continue
+        kw, arg = m[1], m[2].strip()
+        if kw in ("if", "ifdef", "ifndef"):
+            stack.append(kw == "if" and arg == "0")
+        elif kw in ("elif", "else"):
+            if stack:
+                stack[-1] = False
+        elif kw == "endif":
+            if stack:
+                stack.pop()
+        elif kw == "define" and not any(stack):
+            define = re.match(r'UTS_RELEASE\s+"([^"]+)"\s*$', arg)
+            if define:
+                values.add(define[1])
+    return values
+
+
 def file_state(path):
     try:
         with path.open("rb") as handle:
@@ -869,11 +896,12 @@ def collect(release, output, sys_root=Path("/sys"),
     if configured_release is not None and configured_release != release:
         missing.append("Prepared kernel release differs from requested release")
     if output is not None:
-        release_header = read_text(output / "include/generated/utsrelease.h")
-        uts_release = re.search(r'(?m)^[ \t]*#[ \t]*define[ \t]+UTS_RELEASE[ \t]+"([^"\n]+)"', release_header or "")
-        if not uts_release:
+        uts_releases = uts_release_values(read_text(output / "include/generated/utsrelease.h") or "")
+        if not uts_releases:
             warnings.append("Generated UTS_RELEASE unavailable; kernel release unverified")
-        elif uts_release[1] != release:
+        elif len(uts_releases) > 1:
+            warnings.append("Multiple active UTS_RELEASE definitions; kernel release unverified")
+        elif uts_releases != {release}:
             missing.append("Generated UTS_RELEASE differs from requested kernel release")
     if config.get("CONFIG_MODULES") == "n":
         missing.append("Target kernel explicitly has CONFIG_MODULES disabled")
