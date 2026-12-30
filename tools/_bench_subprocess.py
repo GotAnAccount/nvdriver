@@ -37,7 +37,7 @@ def _close_streams(proc):
             stream.close()
 
 
-def _terminate_process_group(proc):
+def _terminate_process_group(proc, cmd, captured):
     if proc.returncode is not None:
         return
     try:
@@ -45,7 +45,11 @@ def _terminate_process_group(proc):
             os.killpg(proc.pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
-        _wait_leader_unreaped(proc.pid, TERM_GRACE)
+        # Keep draining so diagnostics written by a SIGTERM handler are captured.
+        try:
+            _wait_and_drain_unreaped(proc, cmd, TERM_GRACE, captured)
+        except subprocess.TimeoutExpired:
+            pass
     finally:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -64,10 +68,10 @@ def _terminate_process_group(proc):
 def _wait_and_drain_unreaped(proc, cmd, timeout, captured):
     deadline = None if timeout is None else time.monotonic() + timeout
     with selectors.DefaultSelector() as sel:
-        if proc.stdout is not None:
+        if proc.stdout is not None and not proc.stdout.closed:
             os.set_blocking(proc.stdout.fileno(), False)
             sel.register(proc.stdout, selectors.EVENT_READ, "stdout")
-        if proc.stderr is not None:
+        if proc.stderr is not None and not proc.stderr.closed:
             os.set_blocking(proc.stderr.fileno(), False)
             sel.register(proc.stderr, selectors.EVENT_READ, "stderr")
         while sel.get_map():
@@ -120,7 +124,7 @@ def run_in_process_group(cmd, *, timeout=COMPILE_TIMEOUT, cwd=None, stdout=None,
     try:
         _wait_and_drain_unreaped(proc, cmd, timeout, captured)
     except BaseException as exc:
-        _terminate_process_group(proc)
+        _terminate_process_group(proc, cmd, captured)
         if isinstance(exc, subprocess.TimeoutExpired):
             exc.output = text("stdout")
             exc.stderr = text("stderr")

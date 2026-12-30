@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Exercise captured benchmark diagnostics without starting a process."""
+"""Exercise captured benchmark diagnostics on timeout and failure."""
 
 from pathlib import Path
 import subprocess
@@ -53,7 +53,8 @@ class BenchSubprocessDiagnosticsTests(unittest.TestCase):
         self.assertEqual(caught.exception.timeout, 8)
         self.assertEqual(caught.exception.stdout, "café")
         self.assertEqual(caught.exception.stderr, "error: \ufffd")
-        bench._terminate_process_group.assert_called_once_with(self.proc)
+        bench._terminate_process_group.assert_called_once()
+        self.assertIs(bench._terminate_process_group.call_args.args[0], self.proc)
 
     def test_nonzero_exit_preserves_status_and_diagnostics(self):
         self.selector.get_map.side_effect = [True, True, False]
@@ -69,6 +70,22 @@ class BenchSubprocessDiagnosticsTests(unittest.TestCase):
         self.assertEqual(caught.exception.stderr, "failure")
         self.proc.wait.assert_called_once_with()
         bench._terminate_process_group.assert_not_called()
+
+
+class BenchSubprocessTerminationTests(unittest.TestCase):
+    def test_output_written_during_sigterm_reaches_timeout(self):
+        child = (
+            "import signal, sys, time\n"
+            "def on_term(*_):\n"
+            "    sys.stderr.write('on-term\\n'); sys.stderr.flush()\n"
+            "    sys.exit(0)\n"
+            "signal.signal(signal.SIGTERM, on_term)\n"
+            "sys.stderr.write('before\\n'); sys.stderr.flush()\n"
+            "time.sleep(60)\n"
+        )
+        with self.assertRaises(subprocess.TimeoutExpired) as caught:
+            bench.run_in_process_group([sys.executable, "-c", child], timeout=5, stderr=subprocess.PIPE)
+        self.assertEqual(caught.exception.stderr, "before\non-term\n")
 
 
 if __name__ == "__main__":
