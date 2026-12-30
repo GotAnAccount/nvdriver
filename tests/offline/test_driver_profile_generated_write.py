@@ -25,14 +25,38 @@ class GeneratedWriteTests(unittest.TestCase):
             destination.write_bytes(previous)
             destination.chmod(0o644)
 
-            def partial_write(path, text):
-                path.write_bytes(text[:4].encode())
-                raise OSError("synthetic write failure")
+            real_fdopen = profile.os.fdopen
+            injected = []
+
+            class PartialStream:
+                def __init__(self, stream):
+                    self.stream = stream
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    self.stream.close()
+                    return False
+
+                def write(self, text):
+                    self.stream.write(text[:4])
+                    self.stream.flush()
+                    injected.append(True)
+                    raise OSError("synthetic write failure")
+
+            def partial_fdopen(fd, mode="r", *args, **kwargs):
+                return PartialStream(real_fdopen(fd, mode, *args, **kwargs))
 
             scope = dict(ROOT=root, stale=[destination], rendered={destination: "replacement"},
                          write_whole=profile.write_whole)
-            with patch.object(Path, "write_text", partial_write), \
-                    patch.object(profile.os, "replace", side_effect=OSError("synthetic rename failure")), \
+            with patch.object(profile.os, "fdopen", partial_fdopen), \
+                    self.assertRaises(OSError):
+                exec(code, scope)
+            self.assertEqual(injected, [True])
+            self.assertEqual(destination.read_bytes(), previous)
+            self.assertEqual(list(root.iterdir()), [destination])
+            with patch.object(profile.os, "replace", side_effect=OSError("synthetic rename failure")), \
                     self.assertRaises(OSError):
                 exec(code, scope)
             self.assertEqual(destination.read_bytes(), previous)
