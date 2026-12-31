@@ -155,11 +155,10 @@ python3 tests/p106/p106_hw_suite.py offline
 
 `health` inspects the host without opening GPU nodes. `baseline` and
 `three-card` need live hardware; `verdict` reads existing reports. Use the
-fresh run directory. `three-card` requires Python 3.10 or later because it
-reaches the `nvidia-smi` inventory parser (`p106_inventory.py --with-smi`).
-Run it with `python3.10`; with `sudo`, use the full path of that interpreter
-if `sudo` cannot find it. `health`, `baseline` and `verdict` do not reach that
-parser. `--count 3` alone accepts any three distinct verified
+fresh run directory. `baseline` and `three-card` require Python 3.10 or later
+because they reach the `nvidia-smi` inventory parser (`p106_inventory.py --with-smi`).
+Run them with `python3.10`; with `sudo`, use the full path of that interpreter
+if `sudo` cannot find it. `health` and `verdict` do not reach that parser. `--count 3` alone accepts any three distinct verified
 BDFs that meet the other verdict checks. To require the same BDF set as the
 `three-card` run, repeat `--expect-bdf` once per expected address.
 
