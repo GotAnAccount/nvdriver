@@ -232,8 +232,13 @@ while healthy — our P40s run 8GT/s x4 under stock despite an x16 `LnkCap`).
    Successful `rmmod` alone does not prove a clean stock rebind. After rebinding, verify all three:
    `nvidia-smi` lists the card; `lspci -vv -s <BDF>` `LnkSta:` matches the preflight baseline (our
    P40s returned from the Gen1 x4 state held under `nvidia_rs` to the stock 8GT/s x4 with no reboot);
-   and `dmesg` shows no new NVRM/Xid lines since the baseline. If any check fails, stop and leave the
-   card unbound until a reboot.
+   and `dmesg` shows no new NVRM/Xid lines since the baseline. If any check fails, stop: the card
+   is now bound to the stock driver, which can expose it to clients, so do not run workloads on
+   it and keep other clients off it. Record `dmesg` and escalate to the operator. This failure
+   mode was not observed in our windows (every rebind passed all three checks), so treat it as
+   uncharted: the only recovery from a stuck GPU state we verified on this hardware is a reboot,
+   and the reboot decision belongs to the operator. Re-verify all three checks after any reboot
+   before putting the card back in service.
 
 ---
 
