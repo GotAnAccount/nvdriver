@@ -1112,7 +1112,13 @@ pub extern "C" fn nv_rs_modeset_interface() -> u32 {
 /// Handles `NV0073` (`DispCommon`) RM control commands directly when invoked via
 /// `nv_rs_modeset_op` (`RM_CONTROL` = `0x36`), returning `Some(status)` if handled.
 #[inline(never)]
-unsafe fn try_handle_disp_ctrl(cmd: u32, params_ptr: *mut u8, params_size: u32) -> Option<u32> {
+unsafe fn try_handle_disp_ctrl(
+    h_client: u32,
+    h_object: u32,
+    cmd: u32,
+    params_ptr: *mut u8,
+    params_size: u32,
+) -> Option<u32> {
     unsafe {
         if (cmd >> 16) != 0x0073 {
             return None;
@@ -1121,6 +1127,15 @@ unsafe fn try_handle_disp_ctrl(cmd: u32, params_ptr: *mut u8, params_size: u32) 
             return Some(nv_rs_core::gpu::display::display_channels::NV_ERR_INVALID_ARGUMENT);
         }
         let buf = slice::from_raw_parts_mut(params_ptr, params_size as usize);
+        #[cfg(not(nv_rs_edu_guest))]
+        if cmd == nv_rs_core::gpu::display::display_channels::ctrl::NV0073_CTRL_CMD_SYSTEM_GET_SCANLINE {
+            // Strict lock order: nv_rs_rm_api_lock -> nv_rs_rmapi_lock.
+            let _node_guard = RmapiNodeLockGuard::acquire();
+            if let Some(status) = crate::rmapi_node::disp_get_scanline_live(disp_mut(), h_client, h_object, buf) {
+                return Some(status);
+            }
+        }
+        let _ = (h_client, h_object);
         disp_mut().handle_nv0073_ctrl(cmd, buf, irqs_mut())
     }
 }
@@ -1445,10 +1460,12 @@ unsafe fn modeset_op_locked(ops_cmd: *mut core::ffi::c_void, op_raw: u32, guard:
                     // +0x00 hClient, +0x04 hObject, +0x08 cmd, +0x0c flags,
                     // +0x10 params (u64), +0x18 paramsSize (u32), +0x1c status (u32)
                     let nvos54 = (ops_cmd as *mut u8).add(8);
+                    let h_client = *(nvos54 as *const u32);
+                    let h_object = *(nvos54.add(0x04) as *const u32);
                     let cmd = *(nvos54.add(0x08) as *const u32);
                     let params_ptr = *(nvos54.add(0x10) as *const u64) as *mut u8;
                     let params_size = *(nvos54.add(0x18) as *const u32);
-                    if let Some(status) = try_handle_disp_ctrl(cmd, params_ptr, params_size) {
+                    if let Some(status) = try_handle_disp_ctrl(h_client, h_object, cmd, params_ptr, params_size) {
                         *(nvos54.add(0x1c) as *mut u32) = status;
                         return;
                     }

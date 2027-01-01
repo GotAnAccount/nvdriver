@@ -5,7 +5,6 @@
 //! Every constant, struct layout, status code, bitmask, and register formula is derived
 //! directly via REA of `nv-kernel.o_binary` (580.178.04) and `nvidia-drm-ioctl.h`.
 
-use crate::gpu::bar0_poll::is_pri_fault_word;
 use crate::gpu::chip_arch::ArchFamily;
 use crate::gpu::registers::RegisterIo;
 use crate::gpu::stage::GPU_IS_LOST;
@@ -338,13 +337,16 @@ pub const fn unpack_raster_active(raw: u32) -> (u32, u32) {
 /// Reads the live hardware raster scanline (`LINE_CNT`, bits `[15:0]`) from
 /// `NV_PDISP_RG_DPCA(head)` (`0x616310 + head * 0x800`, verified in `_nv035384rm` and
 /// `_nv035387rm`) for NVDisplay (Volta+) head `0..4`.
+///
+/// Only `0xffff_ffff` (PCIe bus-loss) is treated as a fault: bits `[31:16]` carry the
+/// free-running 16-bit `FRAME_CNT`, which legitimately passes through `0xbad0..=0xbadf`.
 pub fn read_nvdisp_rg_scanline(io: &mut impl RegisterIo, head: u32) -> Result<u16, NvStatus> {
     if head >= 4 {
         return Err(status::INVALID_ARGUMENT);
     }
     let reg = regs::NV_PDISP_RG_DPCA_BASE + head * regs::NV_PDISP_RG_RASTER_ACTIVE_STRIDE;
     let raw = io.read32(reg)?;
-    if is_pri_fault_word(raw) {
+    if raw == 0xffff_ffff {
         return Err(GPU_IS_LOST);
     }
     Ok((raw & regs::NV_PDISP_RG_DPCA_LINE_CNT_MASK) as u16)
@@ -5718,8 +5720,16 @@ mod tests {
         assert_eq!(params[12], 1, "scanline >= active_y must report vblank");
         assert_eq!(le_idx::u32(&params, 28), 1);
 
-        // PRI fault -> GPU_IS_LOST with sentinels intact.
-        io.value = 0xbadf_1200;
+        // FRAME_CNT in 0xbad0..=0xbadf must NOT falsely trigger a PRI fault.
+        io.value = 0xbad0_0123;
+        assert_eq!(
+            disp.handle_nv0073_get_scanline_live(&mut params, ArchFamily::Volta, &mut io),
+            NV_OK
+        );
+        assert_eq!(le_idx::u32(&params, 8), 0x0123);
+
+        // Bus-loss 0xffff_ffff -> GPU_IS_LOST with sentinels intact.
+        io.value = 0xffff_ffff;
         assert_eq!(
             disp.handle_nv0073_get_scanline_live(&mut params, ArchFamily::Volta, &mut io),
             GPU_IS_LOST.0
