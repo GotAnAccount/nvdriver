@@ -7,7 +7,7 @@ All results are live-silicon runs on the machine described, except the offline g
 ## Environment
 
 - **GPUs:** 2× Tesla P40 (`10de:1b38`, VBIOS `86.02.23.00.00`), ECC Disabled, passive cooling.
-  - `0000:04:00.0`: production card, kept on stock `nvidia.ko` 580.196.11 the entire time.
+  - `0000:04:00.0`: production card, on stock `nvidia.ko` 580.196.11 for the coexistence runs. It was off stock only during the full-takeover window needed for the `driver_bench` B capture (see that section), when stock `nvidia.ko` was unloaded so the two drivers were not loaded together; it went back to stock afterwards (see Rollback).
   - `0000:05:00.0`: test card, handed to `nvidia_rs` for the window.
 - **Host:** KVM guest on Unraid 7.4.1; **no IOMMU groups exposed to the guest**, so no VFIO guest
 and no nested passthrough. Coexistence mode per the #2127 checklist note.
@@ -24,11 +24,27 @@ GPU1 P0 1303 MHz / 3615 MHz, 55 °C, 51.4 W idle-ish. Both cards healthy.
 
 ## Load (both branches)
 
+`pci_target` only selects a probe candidate; it does not take a device away from stock NVIDIA. So the idle test card (`0000:05:00.0`) must be released from stock first. Do this only when nothing uses it; unbinding does not wait for clients. Leave `0000:04:00.0` bound to stock.
+
+```sh
+echo 0000:05:00.0 | sudo tee /sys/bus/pci/drivers/nvidia/unbind
+```
+
 ```sh
 sudo insmod kernel-open/nvidia_rs_dma_retention.ko   # REQUIRED first on master
 sudo insmod kernel-open/nvidia_rs.ko pci_target=0000:05:00.0 runtime_engines=1 \
-     driver_version=580.178.04 [gp107_pmu_runtime_clock_control=0]
+     driver_version=580.178.04
 ```
+
+Check that the test card is now owned by `nvidia_rs`, before any userspace command:
+
+```sh
+basename "$(readlink /sys/bus/pci/devices/0000:05:00.0/driver)"   # must print nvidia_rs
+```
+
+If it prints anything else, or nothing, stop and do not open `/dev/nvidia*`.
+
+On a revision that declares `gp107_pmu_runtime_clock_control`, pass it as a separate variant, not in the shared command above, for example `... driver_version=580.178.04 gp107_pmu_runtime_clock_control=0`. The parameter is not declared under `kernel-open/` at the commit this report covers, so it was not used in the shared load.
 
 dmesg: `Rust PCI/DMA preparation complete; runtime engines armed for first open`. `tools/bind_dev_nodes.sh` was skipped (stock driver owns `/dev/nvidia*`); every userspace command was wrapped in the launcher.
 
