@@ -203,10 +203,13 @@ unbinding stock driver-wide. Verified on 2× Tesla P40 (GP102) in this mode on `
    `sudo rmmod nvidia_rs` and `sudo rmmod nvidia_rs_dma_retention`. `rmmod` without the unbind
    fails with "Module is in use" even with no open fds.
    Rebind the card to stock (`echo <BDF> | sudo tee /sys/bus/pci/drivers/nvidia/bind`) only if
-   the unbind and both `rmmod` commands succeeded. If any of them fails, stop: leave the card
+   the unbind and both `rmmod` commands succeeded, and the card is not a Tesla P100 (`10de:15f8`)
+   started with `gp100.fw`. If any of them fails, stop: leave the card
    unbound, do not rebind it to stock, and check `dmesg`. A retained DMA and BAR0 claim
    ("retained pending disconnect" or "quarantined") means teardown is not proven.
    A card with failed teardown must not be rebound to stock before a reboot.
+   A Tesla P100 started with `gp100.fw` stays unbound until a reboot even after successful teardown:
+   its first open starts ACR in the PMU, and the driver does not reset that state.
    Do not use the INSTALL.md recovery steps in this mode. They write
    `/sys/bus/pci/drivers/nvidia_rs/release_retained`, a sysfs function-level reset of the GPU, and
    AGENTS.md section 2 forbids sysfs GPU resets and that write on this machine class. Do not write it
