@@ -20,7 +20,7 @@ GPU1 P0 1303 MHz / 3615 MHz, 55 °C, 51.4 W idle-ish. Both cards healthy.
 
 ## Offline gate
 
-`make modules` + `tools/check_kernel_module.py` (`passed: true`, `largest_stack` 1016) and the offline suite (fmt, clippy, `cargo test --workspace`, `audit-codegen`, `check_native_codegen.py`, `test_gate_cases.py`, `test_kernel_archive.py`): 8/8 PASS on both commits.
+`make modules` + `tools/check_kernel_module.py` (`passed: true`, `largest_stack` 1016) and the offline suite (fmt, clippy, `cargo test --workspace`, `audit-codegen`, `check_native_codegen.py`, `test_gate_cases.py`, `test_kernel_archive.py`): 8/8 PASS on both commits. These eight named checks are what we ran; they are not the repo's full offline gate. `tools/validate_all.sh --offline` was attempted and timed out at 590 s with pre-existing `test_driver_bench` failures (7 failures + 7 errors, reproduced on clean master), so it is reported as attempted-not-passed rather than counted.
 
 ## Load (both branches)
 
@@ -43,6 +43,18 @@ basename "$(readlink /sys/bus/pci/devices/0000:05:00.0/driver)"   # must print n
 ```
 
 If it prints anything else, or nothing, stop and do not open `/dev/nvidia*`.
+
+Preflight: stop every client of the test card first (we stopped the five GPU1 inference
+containers; unbind does not wait for open fds), confirm the driver symlink reads `nvidia`
+before unbinding, and record a dmesg baseline and the card's `lspci -vv` `LnkSta:` line.
+Stop conditions: if the driver link survives the unbind, or `rmmod nvidia_rs` reports
+"Module is in use" after a successful unbind, stop — do not retry in a loop and do not
+force it with PCI `remove`/`rescan`; on GP102 that refusal was seen (twice, refcount 2)
+to persist through both after an MMU-fault wedge (#1754), and only a reboot released the
+module. Rebinding to stock additionally requires post-rebind verification — `nvidia-smi`
+lists the card, `LnkSta:` matches the preflight baseline (ours returned from Gen1 x4 to
+the stock 8GT/s x4 without a reboot), and no new NVRM/Xid lines appear in dmesg; `rmmod`
+success alone is not proof.
 
 On a revision that declares `gp107_pmu_runtime_clock_control`, pass it as a separate variant, not in the shared command above, for example `... driver_version=580.178.04 gp107_pmu_runtime_clock_control=0`. The parameter is not declared under `kernel-open/` at master `3f19491c`; it is declared on #545 `7b1470fa`, where both clock-control variants were run (see the P8 section for the exact load commands).
 
@@ -73,8 +85,10 @@ reports 24576), `ctx_create` 0.051/0.063/0.069 s, 64 MiB fill+verify `mismatches
 Under **every** load tested the card stayed `P8, 544 MHz SM / 405 MHz mem`:
 
 1. Copy-engine D2D (10 s sustained): P8 throughout, 39 °C.
-2. Genuine compute — sm_60 FMA-burn cubin (`ptxas`-compiled; PTX JIT is unsupported under
-`nvidia_rs`, `cuModuleLoadData` rc=218), 256 blocks × 1024 threads, 280 launches / 15 s, `nvidia-smi` showing 99 % SM util: P8 throughout, 48→49 °C.
+2. Genuine compute — sm_60 FMA-burn cubin (`ptxas`-compiled PTX failed `cuModuleLoadData` with
+rc=218, `CUDA_ERROR_INVALID_IMAGE`; a pre-compiled sm_60 cubin loaded and ran — whether JIT is
+unsupported or the PTX path fails for another reason is not established here), 256 blocks × 1024
+threads, 280 launches / 15 s, `nvidia-smi` showing 99 % SM util: P8 throughout, 48→49 °C.
 3. With `gp107_pmu_runtime_clock_control=1` on #545 `7b1470fa` (`sudo insmod kernel-open/nvidia_rs.ko pci_target=0000:05:00.0 runtime_engines=1 driver_version=580.178.04 gp107_pmu_runtime_clock_control=1`): the card *opens* at P0 (1480/1251 MHz) but drops to
 P8/405 the moment sustained compute starts and stays there; launch count identical to the `=0` run (279 vs 280, same command with `=0`).
 
