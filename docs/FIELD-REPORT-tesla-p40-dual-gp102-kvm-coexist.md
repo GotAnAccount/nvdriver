@@ -44,7 +44,7 @@ basename "$(readlink /sys/bus/pci/devices/0000:05:00.0/driver)"   # must print n
 
 If it prints anything else, or nothing, stop and do not open `/dev/nvidia*`.
 
-On a revision that declares `gp107_pmu_runtime_clock_control`, pass it as a separate variant, not in the shared command above, for example `... driver_version=580.178.04 gp107_pmu_runtime_clock_control=0`. The parameter is not declared under `kernel-open/` at the commit this report covers, so it was not used in the shared load.
+On a revision that declares `gp107_pmu_runtime_clock_control`, pass it as a separate variant, not in the shared command above, for example `... driver_version=580.178.04 gp107_pmu_runtime_clock_control=0`. The parameter is not declared under `kernel-open/` at master `3f19491c`; it is declared on #545 `7b1470fa`, where both clock-control variants were run (see the P8 section for the exact load commands).
 
 dmesg: `Rust PCI/DMA preparation complete; runtime engines armed for first open`. `tools/bind_dev_nodes.sh` was skipped (stock driver owns `/dev/nvidia*`); every userspace command was wrapped in the launcher.
 
@@ -75,8 +75,8 @@ Under **every** load tested the card stayed `P8, 544 MHz SM / 405 MHz mem`:
 1. Copy-engine D2D (10 s sustained): P8 throughout, 39 °C.
 2. Genuine compute — sm_60 FMA-burn cubin (`ptxas`-compiled; PTX JIT is unsupported under
 `nvidia_rs`, `cuModuleLoadData` rc=218), 256 blocks × 1024 threads, 280 launches / 15 s, `nvidia-smi` showing 99 % SM util: P8 throughout, 48→49 °C.
-3. With `gp107_pmu_runtime_clock_control=1`: the card *opens* at P0 (1480/1251 MHz) but drops to
-P8/405 the moment sustained compute starts and stays there; launch count identical to the `=0` run (279 vs 280).
+3. With `gp107_pmu_runtime_clock_control=1` on #545 `7b1470fa` (`sudo insmod kernel-open/nvidia_rs.ko pci_target=0000:05:00.0 runtime_engines=1 driver_version=580.178.04 gp107_pmu_runtime_clock_control=1`): the card *opens* at P0 (1480/1251 MHz) but drops to
+P8/405 the moment sustained compute starts and stays there; launch count identical to the `=0` run (279 vs 280, same command with `=0`).
 
 So this is not "DMA not counted as load" — compute does not boost either, under either parameter value. Expected P0 mem is 3615 MHz; the 405 MHz memory floor explains the D2D rate: the two P40 runs on #2127 at the same P8/405 MHz state report 13.3 GB/s payload / 26.6 GB/s r+w (Va55 — identical to this card) and 11.4 / 22.7 GB/s (greg-a-atkinson), and the checklist quotes 22–27 GB/s r+w at P8. Our figure is consistent with those once the payload/r+w convention is matched; the new data point here is that the card *holds* P8/405 MHz during sustained SM compute, which those runs did not observe (clocks during the copy loop were not sampled).
 
@@ -86,7 +86,7 @@ Host-side `lspci` on the physical link (the guest view is virtualized): stock ho
 
 ## Benchmark (same GPU, same kernel, `--quick`, GPU idle)
 
-Captured with `tools/driver_bench.py` per [docs/DRIVER_BENCHMARK.md](DRIVER_BENCHMARK.md); scrubbed bundle at [benchmarks/results/pascal/tesla-p40-20270101-addf4f74.json](../benchmarks/results/pascal/tesla-p40-20270101-addf4f74.json). A = stock 580.196.11 [O], B = #545 `7b1470fa` (live silicon). Note: `driver_bench.py` refuses to run in coexistence mode — `loaded_module()` requires exactly one of {`nvidia`, `nvidia_rs`} in `/proc/modules` — so the B capture needed a full-takeover window. The bandwidth/first-touch regressions are consistent with the P8/405 MHz floor above. One confound to flag: the host-side physical link measured `2.5GT/s x4 (downgraded)` while `nvidia_rs` held the card versus `8GT/s x4` under stock (see the [PR #3320 comment](https://github.com/nvdriver/nvdriver/pull/3320#issuecomment-8288066184) thread), so the PCIe-transfer metrics (`pageable/pinned h2d/d2h`) carry up to ~4× link-state confound; on-device metrics (D2D, VRAM alloc/touch) are unaffected.
+Captured with `tools/driver_bench.py` per [docs/DRIVER_BENCHMARK.md](DRIVER_BENCHMARK.md); scrubbed bundle at [benchmarks/results/pascal/tesla-p40-20270101-addf4f74.json](../benchmarks/results/pascal/tesla-p40-20270101-addf4f74.json). A = stock 580.196.11 [O], B = #545 `7b1470fa` (live silicon). Note: `driver_bench.py` refuses to run in coexistence mode — `loaded_module()` requires exactly one of {`nvidia`, `nvidia_rs`} in `/proc/modules` — so the B capture needed a full-takeover window. The first-touch/VRAM-touch regressions are directionally consistent with the P8/405 MHz floor above; the transfer-rate regressions are not fully explained by it. Two flags for maintainers: (1) the bench's `d2d_gbps` (32 MiB `cuMemcpyDtoD_v2`, 93.5 → 0.334 GB/s) is a different measurement shape from the checklist's 64 MiB × 50 D2D (13.3 GB/s payload on the same #545 build) — 40× slower than the checklist figure on the same driver, unexplained, possibly bench-path-specific; (2) the host-side physical link measured `2.5GT/s x4 (downgraded)` while `nvidia_rs` held the card versus `8GT/s x4` under stock (see the [PR #3320 comment](https://github.com/nvdriver/nvdriver/pull/3320#issuecomment-8288066184) thread), so the PCIe-transfer metrics (`pageable/pinned h2d/d2h`) carry up to ~4× link-state confound; on-device metrics (D2D, VRAM alloc/touch) are unaffected.
 
 **A** · nvidia 580.196.11 Tesla P40 (pascal, compute 6.1, 24400 MiB, 10de:1b38)  
 Benchmark tool 3 · git `3f19491c137b2bbf32e6da94cc3ec6cacc6b01ae`  
