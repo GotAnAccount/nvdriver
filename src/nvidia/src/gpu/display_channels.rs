@@ -5,6 +5,7 @@
 //! Every constant, struct layout, status code, bitmask, and register formula is derived
 //! directly via REA of `nv-kernel.o_binary` (580.178.04) and `nvidia-drm-ioctl.h`.
 
+use crate::gpu::bar0_poll::is_pri_fault_word;
 use crate::gpu::chip_arch::ArchFamily;
 use crate::gpu::registers::RegisterIo;
 use crate::gpu::stage::GPU_IS_LOST;
@@ -357,7 +358,7 @@ pub fn read_nvdisp_rg_scanline(io: &mut impl RegisterIo, head: u32) -> Result<u1
 fn read_head_active_height(io: &mut impl RegisterIo, head: u32) -> Result<u32, NvStatus> {
     let reg = regs::NV_PDISP_RG_RASTER_ACTIVE_BASE + head * regs::NV_PDISP_RG_RASTER_ACTIVE_STRIDE;
     let raw = io.read32(reg)?;
-    if raw == 0xffff_ffff {
+    if is_pri_fault_word(raw) {
         return Err(GPU_IS_LOST);
     }
     Ok(unpack_raster_active(raw).1)
