@@ -1149,6 +1149,7 @@ unsafe fn try_handle_disp_alloc(nvos21: *mut u8) -> Option<u32> {
         // +0x00 hRoot, +0x04 hObjectParent, +0x08 hObjectNew, +0x0c hClass,
         // +0x10 pAllocParms (u64), +0x18 status (u32)
         let h_client = *(nvos21 as *const u32);
+        let h_parent = *(nvos21.add(0x04) as *const u32);
         let h_object_new = *(nvos21.add(0x08) as *const u32);
         let h_class = *(nvos21.add(0x0c) as *const u32);
         if !DisplayProfile::is_display_rm_class(h_class) {
@@ -1174,7 +1175,20 @@ unsafe fn try_handle_disp_alloc(nvos21: *mut u8) -> Option<u32> {
             ptr::read_unaligned(alloc_parms)
         };
         let status = match disp_mut().alloc_object_for(h_client, h_object_new, h_class, instance, 0) {
-            Ok(_) => NV_OK,
+            Ok(_) => {
+                if h_class == nv_rs_core::gpu::display::display_channels::NV04_DISPLAY_COMMON {
+                    // Record the owning GPU (from the parent device) so `disp_get_scanline_live`
+                    // can resolve this object; it is not in the generic table.
+                    let gpu = {
+                        let _node_guard = RmapiNodeLockGuard::acquire();
+                        crate::rmapi_node::query_object_gpu_id(h_client, h_parent)
+                    };
+                    if let Some(gpu) = gpu {
+                        disp_mut().set_channel_gpu_for(h_client, h_object_new, gpu);
+                    }
+                }
+                NV_OK
+            }
             Err(e) => e,
         };
         Some(status)

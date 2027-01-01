@@ -21804,14 +21804,19 @@ pub(crate) unsafe fn disp_get_scanline_live(
 ) -> Option<u32> {
     // SAFETY: Caller holds `nv_rs_rmapi_lock`, serializing access to `RMAPI_NODE_PTR`.
     let node = unsafe { live_rmapi_node_ref() }?;
-    let gpu_id = node.classes.find(client, object)?.gpu_id;
+    // Locally allocated display objects live only in the display table; their owner is the GPU
+    // recorded at allocation (`modeset_ffi::try_handle_disp_alloc`).
+    let gpu_id = match node.classes.find(client, object) {
+        Some(entry) => entry.gpu_id,
+        None => disp.channel_gpu_for(client, object)?,
+    };
     let boot0 = node.gpus.facts(gpu_id)?.boot0;
     // SAFETY: Caller holds `RmapiNodeLockGuard`, which serializes `LIVE_ENGINES` access.
     let pci = unsafe { (*ptr::addr_of!(LIVE_ENGINES)).by_gpu(gpu_id) }?.pci_ptr();
     if pci.is_null() {
         return None;
     }
-    let family = nv_rs_core::gpu::chip_arch::ArchFamily::from_boot0(boot0)?;
+    let family = nv_rs_core::gpu::chip_arch::ArchFamily::from_boot0_arch((boot0 >> 20) & 0x1ff)?;
     let mut io = crate::rmapi_engine::PciCheckedIo(pci);
     Some(disp.handle_nv0073_get_scanline_live(params, family, &mut io))
 }

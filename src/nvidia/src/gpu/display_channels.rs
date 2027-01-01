@@ -352,6 +352,17 @@ pub fn read_nvdisp_rg_scanline(io: &mut impl RegisterIo, head: u32) -> Result<u1
     Ok((raw & regs::NV_PDISP_RG_DPCA_LINE_CNT_MASK) as u16)
 }
 
+/// Reads the live active height of `head` from `NV_PDISP_RG_RASTER_ACTIVE` (`_nv040140rm`), so
+/// vblank is judged against the hardware timing rather than the modeset cache.
+fn read_head_active_height(io: &mut impl RegisterIo, head: u32) -> Result<u32, NvStatus> {
+    let reg = regs::NV_PDISP_RG_RASTER_ACTIVE_BASE + head * regs::NV_PDISP_RG_RASTER_ACTIVE_STRIDE;
+    let raw = io.read32(reg)?;
+    if raw == 0xffff_ffff {
+        return Err(GPU_IS_LOST);
+    }
+    Ok(unpack_raster_active(raw).1)
+}
+
 /// Writes the stock `_nv025622rm` (`0x00730103`, 32-byte `Nv0073GetScanlineParams`)
 /// sentinel output fields before head validation or hardware reads.
 fn init_get_scanline_sentinels(params: &mut [u8]) {
@@ -2907,6 +2918,12 @@ impl DisplayEngineState {
         self.channel_index_from(client, h_object).is_some()
     }
 
+    /// GPU recorded by [`Self::set_channel_gpu_for`] for the exact `(client, h_object)` slot.
+    pub fn channel_gpu_for(&self, client: u32, h_object: u32) -> Option<u32> {
+        let slot = &self.channels[self.channel_index_from(client, h_object)?];
+        slot.gpu_assigned.then_some(slot.gpu)
+    }
+
     /// Exact client lookup. Handles are per-client: a scoped request never
     /// matches another client's slot, and `ANY_CLIENT` is only the internal
     /// owner identity, never a wildcard.
@@ -3162,9 +3179,8 @@ impl DisplayEngineState {
             | ArchFamily::Blackwell2 => read_nvdisp_rg_scanline(io, head),
             ArchFamily::Rubin => return NV_ERR_NOT_SUPPORTED,
         };
-        match line {
-            Ok(scanline) => {
-                let (_, active_y) = unpack_raster_active(self.raster_active[head as usize]);
+        match line.and_then(|scanline| Ok((scanline, read_head_active_height(io, head)?))) {
+            Ok((scanline, active_y)) => {
                 let in_vblank = u8::from(active_y != 0 && u32::from(scanline) >= active_y);
                 le_idx::put_u32(params, 8, u32::from(scanline));
                 params[12] = in_vblank;
@@ -5640,10 +5656,15 @@ mod tests {
     struct FakeScanlineIo {
         reg: u32,
         value: u32,
+        /// Live `NV_PDISP_RG_RASTER_ACTIVE(0)` contents (`height << 16 | width`).
+        active: u32,
     }
 
     impl RegisterIo for FakeScanlineIo {
         fn read32(&mut self, offset: u32) -> Result<u32, NvStatus> {
+            if offset == regs::NV_PDISP_RG_RASTER_ACTIVE_BASE {
+                return Ok(self.active);
+            }
             assert_eq!(
                 offset, self.reg,
                 "unexpected BAR0 register read {offset:#x}"
@@ -5690,14 +5711,15 @@ mod tests {
 
     #[test]
     fn get_scanline_live_reads_moving_nvdisp_and_evo_registers() {
+        // The live path judges vblank from the hardware raster size, not the modeset cache.
         let mut disp = DisplayEngineState::new_headless();
         disp.configure_display(ArchFamily::Volta, 2, 0x01, 0x01, &[]);
-        disp.raster_active[0] = (1080u32 << 16) | 1920;
 
         // NVDisplay (Volta+): reads NV_PDISP_RG_DPCA(0) = 0x616310, bits [15:0].
         let mut io = FakeScanlineIo {
             reg: regs::NV_PDISP_RG_DPCA_BASE,
             value: 0x0007_0123,
+            active: (1080u32 << 16) | 1920,
         };
         let mut params = [0u8; 32];
         le_idx::put_u32(&mut params, 4, 0);
@@ -5749,6 +5771,7 @@ mod tests {
         let mut evo_io = FakeScanlineIo {
             reg: evo_reg,
             value: 0x0000_02aa,
+            active: (1080u32 << 16) | 1920,
         };
         le_idx::put_u32(&mut params, 4, 0);
         assert_eq!(
