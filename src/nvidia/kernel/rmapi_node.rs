@@ -21806,7 +21806,8 @@ pub(crate) unsafe fn disp_get_scanline_live(
     let node = unsafe { live_rmapi_node_ref() }?;
     let gpu_id = node.classes.find(client, object)?.gpu_id;
     let boot0 = node.gpus.facts(gpu_id)?.boot0;
-    let pci = node.engines.by_gpu(gpu_id)?.pci_ptr();
+    // SAFETY: Caller holds `RmapiNodeLockGuard`, which serializes `LIVE_ENGINES` access.
+    let pci = unsafe { (*ptr::addr_of!(LIVE_ENGINES)).by_gpu(gpu_id) }?.pci_ptr();
     if pci.is_null() {
         return None;
     }
