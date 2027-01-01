@@ -166,7 +166,16 @@ the zero-based indices of summaries rejected by the parser, including earlier on
 If the host has no IOMMU (or is a VM without one) and stock `nvidia.ko` must keep serving
 other GPUs, load `nvidia_rs` only onto the test card with `pci_target=<BDF>` instead of
 unbinding stock driver-wide. Verified on 2× Tesla P40 (GP102) in this mode on `master`
-(`3f19491c`) and #545 (`7b1470fa`):
+(`3f19491c`) and #545 (`7b1470fa`).
+
+Preflight before step 1: the test card must have no live clients (stop containers or
+processes using it first — unbind does not wait for open file descriptors), and
+`readlink /sys/bus/pci/devices/<BDF>/driver` must end in `nvidia` (if it ends in
+`nvidia_rs`, a previous window did not tear down; complete step 6 first). Record a dmesg
+baseline (`sudo dmesg -C`, or note the last line) and the card's `lspci -vv -s <BDF>`
+`LnkSta:` line, so later verdicts and the post-rebind check in step 6 compare against
+measured state rather than an assumed link value (a board may sit below its `LnkCap`
+while healthy — our P40s run 8GT/s x4 under stock despite an x16 `LnkCap`).
 
 1. **Release the test card from stock (per BDF):** `pci_target` only selects a probe
    candidate and does not transfer a device already owned by stock NVIDIA (see the
@@ -180,21 +189,21 @@ unbinding stock driver-wide. Verified on 2× Tesla P40 (GP102) in this mode on `
    `sudo insmod kernel-open/nvidia_rs.ko pci_target=<BDF> runtime_engines=1 driver_version=<ver>`.
    After loading, verify that `readlink /sys/bus/pci/devices/<BDF>/driver` ends in `nvidia_rs`.
    If it does not, stop and do not run any workload.
-3. **Skip `tools/bind_dev_nodes.sh`** — stock `nvidia.ko` owns `/dev/nvidia*` and udev rules.
-   Wrap every userspace command in `tools/rmapi_namespace_launcher.py` instead, with the
-   RMAPI GPU node and matching BDF given explicitly (the launcher requires `--gpu-node` for any GPU command):
-   `sudo python3 tools/rmapi_namespace_launcher.py --gpu-node 0=/dev/nvidia-rs-rmapi-gpu0 --bdf 0=<BDF> -- <command>`.
-   Do not use `/dev/nvidia-rs-<BDF>` here: it is the diagnostic node, has no ioctl handler,
-   and commands through it never reach the GPU.
-4. **RMAPI GPU node:** `rmapi_node.c` creates `/dev/nvidia-rs-rmapi-gpu<minor>` at load only when the
+3. **RMAPI GPU node:** `rmapi_node.c` creates `/dev/nvidia-rs-rmapi-gpu<minor>` at load only when the
    build defines `NV_RS_GPL_CLASS_DEVICE`, and no build file in the tree defines it. In a default build
    the module registers a dynamic character major named `nvidia-rs-gpu` (see `/proc/devices`) and
    creates no node. Create the node for the first listed GPU after load, reading the major each time
    because it is dynamic:
    `major=$(awk '$2=="nvidia-rs-gpu"{print $1}' /proc/devices) && sudo mknod -m 0600 /dev/nvidia-rs-rmapi-gpu0 c "$major" 0`.
-   Remove it after `rmmod nvidia_rs` with `sudo rm -f /dev/nvidia-rs-rmapi-gpu0`. With the diagnostic
-   `/dev/nvidia-rs-<BDF>` node, `cuInit` returns `rc=100` (`CUDA_ERROR_NO_DEVICE`) silently; the dmesg
-   FECS/ACR verdict is the same, so the node choice is easy to miss.
+   Remove it after `rmmod nvidia_rs` with `sudo rm -f /dev/nvidia-rs-rmapi-gpu0`. Do not substitute the
+   diagnostic `/dev/nvidia-rs-<BDF>` node: `cuInit` returns `rc=100` (`CUDA_ERROR_NO_DEVICE`) silently
+   through it while the dmesg FECS/ACR verdict is unchanged, so the wrong-node failure is easy to
+   misread as the FECS block (observed directly on GP102: same build, same command, `rc=100` via the
+   BDF node and `rc=0` via `nvidia-rs-rmapi-gpu0`).
+4. **Skip `tools/bind_dev_nodes.sh`** — stock `nvidia.ko` owns `/dev/nvidia*` and udev rules.
+   Wrap every userspace command in `tools/rmapi_namespace_launcher.py` instead, with the
+   RMAPI GPU node from step 3 and matching BDF given explicitly (the launcher requires `--gpu-node` for any GPU command):
+   `sudo python3 tools/rmapi_namespace_launcher.py --gpu-node 0=/dev/nvidia-rs-rmapi-gpu0 --bdf 0=<BDF> -- <command>`.
 5. **NVML gap on master:** `nvidia-smi` reports `No devices were found` in coexistence
    because NVML enumerates via `/proc/driver/nvidia/gpus`, which `nvidia_rs` skips while
    stock `nvidia.ko` owns the procfs tree. #545's `nvidia-smi` works through the launcher.
@@ -215,6 +224,16 @@ unbinding stock driver-wide. Verified on 2× Tesla P40 (GP102) in this mode on `
    AGENTS.md section 2 forbids sysfs GPU resets and that write on this machine class. Do not write it
    or reset any GPU through sysfs while stock `nvidia.ko` serves other GPUs. Stop, report the `dmesg`
    output to the operator, and leave the reboot decision to them.
+   Timeout stop condition: after the unbind, `rmmod nvidia_rs` must succeed immediately. If it still
+   reports "Module is in use" with the card unbound, do not retry in a loop and do not attempt PCI
+   `remove`/`rescan` to force it — on GP102 this refusal was observed (twice, refcount 2) to persist
+   through both after an MMU-fault wedge (#1754), and only a reboot released the module. Treat it as
+   a failed teardown: stop and follow the reboot-decision rule above.
+   Successful `rmmod` alone does not prove a clean stock rebind. After rebinding, verify all three:
+   `nvidia-smi` lists the card; `lspci -vv -s <BDF>` `LnkSta:` matches the preflight baseline (our
+   P40s returned from the Gen1 x4 state held under `nvidia_rs` to the stock 8GT/s x4 with no reboot);
+   and `dmesg` shows no new NVRM/Xid lines since the baseline. If any check fails, stop and leave the
+   card unbound until a reboot.
 
 ---
 
