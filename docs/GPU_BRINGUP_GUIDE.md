@@ -182,20 +182,26 @@ unbinding stock driver-wide. Verified on 2× Tesla P40 (GP102) in this mode on `
    If it does not, stop and do not run any workload.
 3. **Skip `tools/bind_dev_nodes.sh`** — stock `nvidia.ko` owns `/dev/nvidia*` and udev rules.
    Wrap every userspace command in `tools/rmapi_namespace_launcher.py` instead, with the
-   GPU node and BDF given explicitly (the launcher requires `--gpu-node` for any GPU command):
-   `sudo python3 tools/rmapi_namespace_launcher.py --gpu-node 0=/dev/nvidia-rs-<BDF> --bdf 0=<BDF> -- <command>`.
-4. **Per-GPU node on #545:** use `--gpu-node 0=/dev/nvidia-rs-rmapi-gpu0` (the node created
-   at load) in place of `/dev/nvidia-rs-<BDF>`. With the default `--gpu-node 0=/dev/nvidia-rs-<BDF>`,
-   `cuInit` returns `rc=100` (`CUDA_ERROR_NO_DEVICE`) silently; the dmesg FECS/ACR verdict is
-   the same, so the node choice is easy to miss.
+   RMAPI GPU node and matching BDF given explicitly (the launcher requires `--gpu-node` for any GPU command):
+   `sudo python3 tools/rmapi_namespace_launcher.py --gpu-node 0=/dev/nvidia-rs-rmapi-gpu0 --bdf 0=<BDF> -- <command>`.
+   Do not use `/dev/nvidia-rs-<BDF>` here: it is the diagnostic node, has no ioctl handler,
+   and commands through it never reach the GPU.
+4. **Node on #545 and master:** `/dev/nvidia-rs-rmapi-gpu0` is the node created at load for the
+   first listed GPU. With the diagnostic `/dev/nvidia-rs-<BDF>` node, `cuInit` returns
+   `rc=100` (`CUDA_ERROR_NO_DEVICE`) silently; the dmesg FECS/ACR verdict is the same, so the
+   node choice is easy to miss.
 5. **NVML gap on master:** `nvidia-smi` reports `No devices were found` in coexistence
    because NVML enumerates via `/proc/driver/nvidia/gpus`, which `nvidia_rs` skips while
    stock `nvidia.ko` owns the procfs tree. #545's `nvidia-smi` works through the launcher.
-6. **Unload:** follow the [INSTALL.md unload procedure](INSTALL.md) — unbind the BDF from
+6. **Unload:** follow the [INSTALL.md unload procedure](INSTALL.md). Unbind the BDF from
    `nvidia_rs` first (`echo <BDF> | sudo tee /sys/bus/pci/drivers/nvidia_rs/unbind`), then
-   `sudo rmmod nvidia_rs` (and `nvidia_rs_dma_retention`), then rebind to stock
-   (`echo <BDF> | sudo tee /sys/bus/pci/drivers/nvidia/bind`). `rmmod` without the unbind fails with
-   "Module is in use" even with no open fds.
+   `sudo rmmod nvidia_rs` and `sudo rmmod nvidia_rs_dma_retention`. `rmmod` without the unbind
+   fails with "Module is in use" even with no open fds.
+   Rebind the card to stock (`echo <BDF> | sudo tee /sys/bus/pci/drivers/nvidia/bind`) only if
+   the unbind and both `rmmod` commands succeeded. If any of them fails, stop: leave the card
+   unbound, do not rebind it to stock, and check `dmesg`. A retained DMA and BAR0 claim
+   ("retained pending disconnect" or "quarantined") means teardown is not proven. Follow the
+   INSTALL.md recovery steps, or reboot if the operator decides to.
 
 ---
 
