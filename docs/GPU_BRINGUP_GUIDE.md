@@ -186,10 +186,15 @@ unbinding stock driver-wide. Verified on 2× Tesla P40 (GP102) in this mode on `
    `sudo python3 tools/rmapi_namespace_launcher.py --gpu-node 0=/dev/nvidia-rs-rmapi-gpu0 --bdf 0=<BDF> -- <command>`.
    Do not use `/dev/nvidia-rs-<BDF>` here: it is the diagnostic node, has no ioctl handler,
    and commands through it never reach the GPU.
-4. **Node on #545 and master:** `/dev/nvidia-rs-rmapi-gpu0` is the node created at load for the
-   first listed GPU. With the diagnostic `/dev/nvidia-rs-<BDF>` node, `cuInit` returns
-   `rc=100` (`CUDA_ERROR_NO_DEVICE`) silently; the dmesg FECS/ACR verdict is the same, so the
-   node choice is easy to miss.
+4. **RMAPI GPU node:** `rmapi_node.c` creates `/dev/nvidia-rs-rmapi-gpu<minor>` at load only when the
+   build defines `NV_RS_GPL_CLASS_DEVICE`, and no build file in the tree defines it. In a default build
+   the module registers a dynamic character major named `nvidia-rs-gpu` (see `/proc/devices`) and
+   creates no node. Create the node for the first listed GPU after load, reading the major each time
+   because it is dynamic:
+   `major=$(awk '$2=="nvidia-rs-gpu"{print $1}' /proc/devices) && sudo mknod -m 0600 /dev/nvidia-rs-rmapi-gpu0 c "$major" 0`.
+   Remove it after `rmmod nvidia_rs` with `sudo rm -f /dev/nvidia-rs-rmapi-gpu0`. With the diagnostic
+   `/dev/nvidia-rs-<BDF>` node, `cuInit` returns `rc=100` (`CUDA_ERROR_NO_DEVICE`) silently; the dmesg
+   FECS/ACR verdict is the same, so the node choice is easy to miss.
 5. **NVML gap on master:** `nvidia-smi` reports `No devices were found` in coexistence
    because NVML enumerates via `/proc/driver/nvidia/gpus`, which `nvidia_rs` skips while
    stock `nvidia.ko` owns the procfs tree. #545's `nvidia-smi` works through the launcher.
@@ -200,8 +205,13 @@ unbinding stock driver-wide. Verified on 2× Tesla P40 (GP102) in this mode on `
    Rebind the card to stock (`echo <BDF> | sudo tee /sys/bus/pci/drivers/nvidia/bind`) only if
    the unbind and both `rmmod` commands succeeded. If any of them fails, stop: leave the card
    unbound, do not rebind it to stock, and check `dmesg`. A retained DMA and BAR0 claim
-   ("retained pending disconnect" or "quarantined") means teardown is not proven. Follow the
-   INSTALL.md recovery steps, or reboot if the operator decides to.
+   ("retained pending disconnect" or "quarantined") means teardown is not proven.
+   A card with failed teardown must not be rebound to stock before a reboot.
+   Do not use the INSTALL.md recovery steps in this mode. They write
+   `/sys/bus/pci/drivers/nvidia_rs/release_retained`, a sysfs function-level reset of the GPU, and
+   AGENTS.md section 2 forbids sysfs GPU resets and that write on this machine class. Do not write it
+   or reset any GPU through sysfs while stock `nvidia.ko` serves other GPUs. Stop, report the `dmesg`
+   output to the operator, and leave the reboot decision to them.
 
 ---
 
