@@ -480,3 +480,14 @@ With `580.196.11` userspace, `vulkaninfo --summary` enumerated the GTX 1080
 under stock but returned `ERROR_INITIALIZATION_FAILED` on nvdriver
 `db694c11` through the RMAPI namespace launcher. This was an enumeration
 test on a GTX 1080, not a render-offload result for a mining SKU.
+
+## Tesla P40 ×2 (GP102GL, `10de:1b38`, 24 GiB), KVM guest, no-IOMMU coexistence — [full report](FIELD-REPORT-tesla-p40-dual-gp102-kvm-coexist.md)
+
+First coexistence-mode receipts (stock 580.196.11 resident for a production card, no VFIO):
+offline gate 8/8, `run_hardware_first_open.py` PASS on master `3f19491c`, and a full CUDA pass
+on PR #545 `7b1470fa` (3× bit-identical, D2D 13.3 GB/s) while master stops at
+`FECS CPUCTL 0x00000010, ACR did not run`. The card never leaves P8 (544/405 MHz) under
+copy-engine or 99 % SM compute under either `gp107_pmu_runtime_clock_control` value, and
+`cuModuleLoadData` PTX JIT returns rc=218 (cubin required). Paired `driver_bench` captures
+included; checklist corrections for dma_retention load order, the required `--gpu-node`, and
+the coexistence single-driver check in `driver_bench.py`.

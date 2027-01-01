@@ -1,6 +1,6 @@
 # Field report: two Tesla P40 (GP102) in a KVM guest, coexistence mode, master + #545
 
-Status: **`master` loads but cannot run CUDA on GP102 (FECS/ACR gap, self-diagnosed); #545 runs the full CUDA checklist clean. The card never leaves P8 under any load tested, including 99 % SM compute.** Written 2027-01-01 against `master` `3f19491c137b2bbf32e6da94cc3ec6cacc6b01ae` and #545 head `7b1470fa`. This complements the bare-metal dual-P40 report (`FIELD-REPORT-tesla-p40-dual-gp102.md`): this box is a VM without IOMMU, running the stock driver on the second card throughout.
+Status: **`master` loads but cannot run CUDA on GP102 (FECS/ACR gap, self-diagnosed); #545 runs the full CUDA checklist clean. The card never leaves P8 under any load tested, including 99 % SM compute.** Written 2027-01-01 against `master` `3f19491c137b2bbf32e6da94cc3ec6cacc6b01ae` and #545 head `7b1470fa`. This complements the bare-metal dual-P40 report (`FIELD-REPORT-tesla-p40-dual-gp102.md`): this box is a VM without IOMMU, running the stock driver on the second card throughout, on a second VBIOS revision (`86.02.23.00.00` vs `86.02.23.00.01`).
 
 All results are live-silicon runs on the machine described, except the offline gate. The runs were scripted and this report was written with an AI agent from the run logs. Corrections are welcome.
 
@@ -78,11 +78,132 @@ Under **every** load tested the card stayed `P8, 544 MHz SM / 405 MHz mem`:
 3. With `gp107_pmu_runtime_clock_control=1`: the card *opens* at P0 (1480/1251 MHz) but drops to
 P8/405 the moment sustained compute starts and stays there; launch count identical to the `=0` run (279 vs 280).
 
-So this is not "DMA not counted as load" — compute does not boost either, under either parameter value. Expected P0 mem is 3615 MHz; the 405 MHz floor fully explains the 13.3 GB/s D2D (vs 22–27 GB/s at P8 in the bare-metal report — that gap is unexplained and may be VBIOS- or board-related).
+So this is not "DMA not counted as load" — compute does not boost either, under either parameter value. Expected P0 mem is 3615 MHz; the 405 MHz memory floor explains the D2D rate: the two P40 runs on #2127 at the same P8/405 MHz state report 13.3 GB/s payload / 26.6 GB/s r+w (Va55 — identical to this card) and 11.4 / 22.7 GB/s (greg-a-atkinson), and the checklist quotes 22–27 GB/s r+w at P8. Our figure is consistent with those once the payload/r+w convention is matched; the new data point here is that the card *holds* P8/405 MHz during sustained SM compute, which those runs did not observe (clocks during the copy loop were not sampled).
 
-## driver_bench comparison (same GPU, same kernel, `--quick`, GPU idle)
+## Benchmark (same GPU, same kernel, `--quick`, GPU idle)
 
-A = stock 580.196.11 [O], B = #545 (live silicon): **14 better / 22 worse / 3 within noise / 9 unavailable.** Highlights: `init_us` 174 ms → 3.3 ms (0.019×); `vram_64_mib_alloc_us` 3.14 ms → 67.8 µs (0.022×); `vram_64_mib_first_touch_us` 355 µs → 100 ms (283×); `d2d_gbps` 0.004×; `pageable_h2d_gbps` 0.007×; `warm_context_create_us` 1.38×. The bandwidth/first-touch regressions are consistent with the P8/405 MHz floor above. Note: `driver_bench.py` refuses to run in coexistence mode — `loaded_module()` requires exactly one of {`nvidia`, `nvidia_rs`} in `/proc/modules` — so the B capture needed a full-takeover window.
+Captured with `tools/driver_bench.py` per [docs/DRIVER_BENCHMARK.md](DRIVER_BENCHMARK.md); scrubbed bundle at [benchmarks/results/pascal/tesla-p40-20270101-addf4f74.json](../benchmarks/results/pascal/tesla-p40-20270101-addf4f74.json). A = stock 580.196.11 [O], B = #545 `7b1470fa` (live silicon). Note: `driver_bench.py` refuses to run in coexistence mode — `loaded_module()` requires exactly one of {`nvidia`, `nvidia_rs`} in `/proc/modules` — so the B capture needed a full-takeover window. The bandwidth/first-touch regressions are consistent with the P8/405 MHz floor above.
+
+**A** · nvidia 580.196.11 Tesla P40 (pascal, compute 6.1, 24400 MiB, 10de:1b38)  
+Benchmark tool 3 · git `3f19491c137b2bbf32e6da94cc3ec6cacc6b01ae`  
+Module version 580.196.11 · Ubuntu 26.04 · kernel 7.0.0-56-generic · CUDA driver API 13000  
+persistence disabled, nvidia-persistenced running, initial GPU state unknown  
+Run settings · `python3 tools/driver_bench.py run --quick --reps 3 --llm-backend cuda` · timeouts 20 s per test, 3600 s per LLM backend.
+
+**B** · nvidia_rs Tesla P40 (pascal, compute 6.1, 24100 MiB, 10de:1b38)  
+Benchmark tool 3 · git `3f19491c137b2bbf32e6da94cc3ec6cacc6b01ae`  
+Module version 0.4.0 · Ubuntu 26.04 · kernel 7.0.0-56-generic · CUDA driver API 13000  
+persistence disabled, nvidia-persistenced not running, initial GPU state unknown  
+Run settings · `python3 tools/driver_bench.py run --quick --reps 3 --timeout 60 --llm-backend cuda` · timeouts 60 s per test, 60.0 s per LLM backend.
+
+A = nvidia 580.196.11 Tesla P40  
+B = nvidia_rs Tesla P40
+
+**Verdicts** · 14 better / 22 worse / 3 within noise / 5 unavailable
+
+**Largest regressions** · managed_untouched_alloc_us (1.93e+03×), managed_untouched_free_us (803.547×), vram_64_mib_first_touch_us (282.818×), d2d_gbps (0.004×), pageable_h2d_gbps (0.007×)  
+**Largest improvements** · small_alloc_contended_us (0.012×), vram_3072_mib_alloc_us (0.016×), vram_1024_mib_alloc_us (0.018×), init_us [1] (0.019×), vram_64_mib_alloc_us (0.022×)
+
+Values are median (p95). Ratio is B/A. Minimum effect is 5%.
+
+Bracketed numbers point to notes below the tables.
+
+Unavailable includes missing, skipped, partial and non-comparable metrics.
+
+### Startup
+
+| Metric | A | B | Ratio | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| init_us [1] | 174 ms (p95 192 ms) | 3.32 ms (p95 3.36 ms) | 0.019× | better |
+| init_first_context_us [1] | 232 ms (p95 245 ms) | 75.5 ms (p95 79.9 ms) | 0.325× | better |
+| module_unload_us | skipped (probe user_skipped) | skipped (probe user_skipped) | — | unavailable |
+| module_load_us | skipped (probe user_skipped) | skipped (probe user_skipped) | — | unavailable |
+
+### Contexts
+
+| Metric | A | B | Ratio | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| warm_context_create_us | 48.4 ms (p95 50.8 ms) | 66.9 ms (p95 70.3 ms) | 1.382× | worse |
+| warm_context_destroy_us | 24.4 ms (p95 25.2 ms) | 8.11 ms (p95 8.16 ms) | 0.333× | better |
+| warm_context_cycle_us | 72.8 ms (p95 76 ms) | 75 ms (p95 78.4 ms) | 1.029× | within noise |
+| context_2_create_us | 45.7 ms (p95 48.9 ms) | 69.6 ms (p95 72.8 ms) | 1.525× | worse |
+| context_3_create_us | 47.1 ms (p95 59.4 ms) | 91.7 ms (p95 98.3 ms) | 1.947× | worse |
+| context_after_free_us | 64.9 ms (p95 65.1 ms) | 58.8 ms (p95 61 ms) | 0.907× | better |
+
+### VRAM alloc
+
+| Metric | A | B | Ratio | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| vram_64_mib_alloc_us | 3.14 ms (p95 3.16 ms) | 67.8 us (p95 88.9 us) | 0.022× | better |
+| vram_64_mib_first_touch_us | 355 us (p95 356 us) | 100 ms (p95 100 ms) | 282.818× | worse |
+| vram_64_mib_alloc_and_touch_us | 3.49 ms (p95 3.52 ms) | 100 ms (p95 101 ms) | 28.770× | worse |
+| vram_64_mib_free_us | 524 us (p95 529 us) | 128 us (p95 168 us) | 0.244× | better |
+| vram_1024_mib_alloc_us | 6.15 ms (p95 6.31 ms) | 113 us (p95 127 us) | 0.018× | better |
+| vram_1024_mib_first_touch_us | 5.05 ms (p95 5.1 ms) | 101 ms (p95 127 ms) | 19.912× | worse |
+| vram_1024_mib_alloc_and_touch_us | 11.2 ms (p95 11.4 ms) | 101 ms (p95 127 ms) | 8.989× | worse |
+| vram_1024_mib_free_us | 5.61 ms (p95 5.66 ms) | 177 us (p95 188 us) | 0.032× | better |
+| vram_3072_mib_alloc_us | 6.16 ms (p95 6.34 ms) | 99.3 us (p95 131 us) | 0.016× | better |
+| vram_3072_mib_first_touch_us | 14.5 ms (p95 14.5 ms) | 201 ms (p95 229 ms) | 13.852× | worse |
+| vram_3072_mib_alloc_and_touch_us | 20.7 ms (p95 20.9 ms) | 201 ms (p95 229 ms) | 9.724× | worse |
+| vram_3072_mib_free_us | 6.7 ms (p95 6.74 ms) | 150 us (p95 179 us) | 0.022× | better |
+
+### Contention
+
+| Metric | A | B | Ratio | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| small_alloc_idle_us | 106 us (p95 120 us) | 27.1 us (p95 28.6 us) | 0.255× | better |
+| small_alloc_contended_us | 1.99 ms (p95 2.04 ms) | 24.8 us (p95 128 us) | 0.012× | better |
+
+### Transfers
+
+| Metric | A | B | Ratio | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| pinned_h2d_gbps | 3.24 GB/s (p95 3.3 GB/s) | 0.337 GB/s (p95 0.337 GB/s) | 0.104× | worse |
+| pinned_d2h_gbps | 3.24 GB/s (p95 3.25 GB/s) | 0.34 GB/s (p95 0.341 GB/s) | 0.105× | worse |
+| pageable_h2d_gbps | 2.8 GB/s (p95 2.82 GB/s) | 0.0208 GB/s (p95 0.0209 GB/s) | 0.007× | worse |
+| pageable_d2h_gbps | 2.75 GB/s (p95 2.77 GB/s) | 0.0209 GB/s (p95 0.0209 GB/s) | 0.008× | worse |
+| d2d_gbps | 93.5 GB/s (p95 93.9 GB/s) | 0.334 GB/s (p95 0.334 GB/s) | 0.004× | worse |
+| host_register_us | 828 us (p95 1.27 ms) | 841 us (p95 1.64 ms) | 1.015× | within noise |
+
+### Mapped/BAR1
+
+| Metric | A | B | Ratio | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| mapped_host_get_pointer_us | 6.64 us (p95 7.07 us) | 14.6 us (p95 19.5 us) | 2.205× | worse |
+| mapped_host_gpu_read_gbps | 3.18 GB/s (p95 3.23 GB/s) | 0.169 GB/s (p95 0.169 GB/s) | 0.053× | worse |
+| mapped_host_gpu_write_gbps | 3.15 GB/s (p95 3.16 GB/s) | 0.168 GB/s (p95 0.169 GB/s) | 0.053× | worse |
+| bar1_cpu_read_gbps | skipped (BAR1 DMA-BUF mmap not supported by this CUDA/driver) | skipped (BAR1 DMA-BUF mmap not supported by this CUDA/driver) | — | unavailable |
+| bar1_cpu_write_gbps | skipped (BAR1 DMA-BUF mmap not supported by this CUDA/driver) | skipped (BAR1 DMA-BUF mmap not supported by this CUDA/driver) | — | unavailable |
+
+### Managed memory
+
+| Metric | A | B | Ratio | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| managed_gpu_first_touch_pages_per_s | 696 k pages/s (p95 698 k pages/s) | 154 k pages/s (p95 156 k pages/s) | 0.221× | worse |
+| managed_cpu_readback_us | 15 ms (p95 15.2 ms) | 4.21 ms (p95 4.32 ms) | 0.281× | better |
+| managed_untouched_alloc_us | 8.59 us (p95 11.5 us) | 16.6 ms (p95 17.1 ms) | 1.93e+03× | worse |
+| managed_untouched_free_us | 6.6 us (p95 7.18 us) | 5.3 ms (p95 5.48 ms) | 803.547× | worse |
+
+### Sync/launch
+
+| Metric | A | B | Ratio | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| empty_stream_event_sync_us | 3.23 us (p95 3.5 us) | 8.68 us (p95 13.1 us) | 2.683× | worse |
+| empty_kernel_submit_us | 6.74 us (p95 9.73 us) | 14.1 us (p95 20.8 us) | 2.092× | worse |
+| empty_kernel_launch_and_sync_us | 33.4 us (p95 105 us) | 53.1 us (p95 62.4 us) | 1.588× | within noise |
+
+### Tools
+
+| Metric | A | B | Ratio | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| smi_wall_us [1] | 465 ms (p95 465 ms) | 114 ms (p95 114 ms) | 0.245× | better |
+| vulkan_wall_us [1] | skipped (probe tool_missing) | skipped (probe tool_missing) | — | unavailable |
+
+[1] Persistence or initialization may differ (A: persistence disabled, nvidia-persistenced running, initial GPU state unknown. B: persistence disabled, nvidia-persistenced not running, initial GPU state unknown). These timings may include GPU initialization.
+
+LLM test: not run (opted out)
+
+[Benchmark result.json](../benchmarks/results/pascal/tesla-p40-20270101-addf4f74.json)
 
 ## Rollback
 
