@@ -239,10 +239,13 @@ while healthy — our P40s run 8GT/s x4 under stock despite an x16 `LnkCap`).
    uncharted: the only recovery from a stuck GPU state we verified on this hardware is a reboot,
    and the reboot decision belongs to the operator. Re-verify all three checks after any reboot
    before putting the card back in service. The `dmesg` ring is per-boot, so the preflight baseline
-   does not survive the reboot — but do **not** clear the log after reboot: inspect the current
-   boot from its beginning (`journalctl -k -b 0`, or `dmesg` without `-C`) so errors emitted while
-   the stock driver loaded are not lost, and use that full-boot review as the baseline for the
-   remaining checks. Review **all** `NVRM:` and `Xid` lines from the current boot, not just
+   does not survive the reboot — but do **not** clear the log after reboot. Use a source with
+   complete boot coverage: `journalctl -k -b 0` (persistent journal, oldest record up), or the
+   repo's `tools/kernel_log.py`, which starts at the oldest record and prints `MISSING` where
+   records were lost. Plain `dmesg` is not sufficient on its own — the ring buffer can wrap and
+   silently omit early stock-driver errors — so if only `dmesg` is available, treat the coverage
+   as unverified and do not pass the check on it. Review **all** `NVRM:` and `Xid` lines from the
+   current boot, not just
    `Xid` / `probe failed` / `RmInitAdapter` — `NVRM: failed to initialize procfs.` (recorded in
    `docs/FIELD-REPORT-gtx-1080-gp104.md`) matches none of those three. Any NVRM or Xid line beyond
    the known-healthy startup lines (e.g. `NVRM: loading NVIDIA UNIX x86_64 Kernel Module`) is a
