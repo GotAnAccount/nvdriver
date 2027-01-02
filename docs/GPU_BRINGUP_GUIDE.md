@@ -240,9 +240,11 @@ while healthy — our P40s run 8GT/s x4 under stock despite an x16 `LnkCap`).
    and the reboot decision belongs to the operator. Re-verify all three checks after any reboot
    before putting the card back in service. The `dmesg` ring is per-boot, so the preflight baseline
    does not survive the reboot — but do **not** clear the log after reboot. Use a source with
-   complete boot coverage: `journalctl -k -b 0` (persistent journal, oldest record up), or the
-   repo's `tools/kernel_log.py`, which starts at the oldest record and prints `MISSING` where
-   records were lost. Plain `dmesg` is not sufficient on its own — the ring buffer can wrap and
+   complete boot coverage: `journalctl -k -b 0` (persistent journal, oldest record up — confirm
+   the oldest record is the boot banner, e.g. via `journalctl --list-boots`), or the repo's
+   `tools/kernel_log.py` **with `--after`** (or `--last`), which is the mode that prints `MISSING`
+   where records were lost — without it the tool cannot detect a wrap, so also confirm the first
+   record is the boot banner. Plain `dmesg` is not sufficient on its own — the ring buffer can wrap and
    silently omit early stock-driver errors — so if only `dmesg` is available, treat the coverage
    as unverified and do not pass the check on it. Review **all** `NVRM:` and `Xid` lines from the
    current boot, not just
