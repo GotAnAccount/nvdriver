@@ -168,11 +168,25 @@ other GPUs, load `nvidia_rs` only onto the test card with `pci_target=<BDF>` ins
 unbinding stock driver-wide. Verified on 2× Tesla P40 (GP102) in this mode on `master`
 (`3f19491c`) and #545 (`7b1470fa`).
 
+**Before any GPU work:** get the operator's explicit approval for this exact test and
+commit. Identify the host, card, steps, risks (including the need for a reboot that
+may hang if stock cannot initialize the card), and recovery plan. Follow AGENTS.md
+section 2. On geodd03 use only the prescribed bring-up procedure through
+`sh tools/post_reboot.sh --first-open` with `BRINGUP` set for `0000:b3:00.0`.
+
+Require all 36 checks in `tools/validate_all.sh` to pass on a quiet tree before
+hardware testing. Before touching the driver or GPU, including after a reboot,
+check that `cat /proc/sys/kernel/tainted` shows no new oops bit and
+`ps -eLo stat,comm | grep -E '^D.*(nv_open_q|nvidia)'` prints nothing.
+If either check fails or is inconclusive, stop all GPU work and report to the operator.
+Give each command opening `/dev/nvidia*` its own short foreground timeout and check
+the result before proceeding. On timeout, stop and report without retrying.
+
 Preflight before step 1: the test card must have no live clients (stop containers or
 processes using it first — unbind does not wait for open file descriptors), and
 `readlink /sys/bus/pci/devices/<BDF>/driver` must end in `nvidia` (if it ends in
 `nvidia_rs`, a previous window did not tear down; complete step 6 first). Record a dmesg
-baseline (`sudo dmesg -C`, or note the last line) and the card's `lspci -vv -s <BDF>`
+baseline (note the last line) and the card's `lspci -vv -s <BDF>`
 `LnkSta:` line, so later verdicts and the post-rebind check in step 6 compare against
 measured state rather than an assumed link value (a board may sit below its `LnkCap`
 while healthy — our P40s run 8GT/s x4 under stock despite an x16 `LnkCap`).
@@ -203,7 +217,7 @@ while healthy — our P40s run 8GT/s x4 under stock despite an x16 `LnkCap`).
 4. **Skip `tools/bind_dev_nodes.sh`** — stock `nvidia.ko` owns `/dev/nvidia*` and udev rules.
    Wrap every userspace command in `tools/rmapi_namespace_launcher.py` instead, with the
    RMAPI GPU node from step 3 and matching BDF given explicitly (the launcher requires `--gpu-node` for any GPU command):
-   `sudo python3 tools/rmapi_namespace_launcher.py --gpu-node 0=/dev/nvidia-rs-rmapi-gpu0 --bdf 0=<BDF> -- <command>`.
+   `sudo timeout 10s python3 tools/rmapi_namespace_launcher.py --gpu-node 0=/dev/nvidia-rs-rmapi-gpu0 --bdf 0=<BDF> -- <command>`.
 5. **NVML gap on master:** `nvidia-smi` reports `No devices were found` in coexistence
    because NVML enumerates via `/proc/driver/nvidia/gpus`, which `nvidia_rs` skips while
    stock `nvidia.ko` owns the procfs tree. #545's `nvidia-smi` works through the launcher.
@@ -211,6 +225,9 @@ while healthy — our P40s run 8GT/s x4 under stock despite an x16 `LnkCap`).
    `nvidia_rs` first (`echo <BDF> | sudo tee /sys/bus/pci/drivers/nvidia_rs/unbind`), then
    `sudo rmmod nvidia_rs` and `sudo rmmod nvidia_rs_dma_retention`. `rmmod` without the unbind
    fails with "Module is in use" even with no open fds.
+   On geodd03, after either `nvidia_rs` or `vfio-pci` has touched the card,
+   leave it unbound unless a stock rebind is explicitly required and the card
+   has been verified clean **before** rebinding. If uncertain, stop and escalate.
    Rebind the card to stock (`echo <BDF> | sudo tee /sys/bus/pci/drivers/nvidia/bind`) only if
    the unbind and both `rmmod` commands succeeded, and the card is not a Tesla P100 (`10de:15f8`)
    started with `gp100.fw`. If any of them fails, stop: leave the card
@@ -230,7 +247,7 @@ while healthy — our P40s run 8GT/s x4 under stock despite an x16 `LnkCap`).
    through both after an MMU-fault wedge (#1754), and only a reboot released the module. Treat it as
    a failed teardown: stop and follow the reboot-decision rule above.
    Successful `rmmod` alone does not prove a clean stock rebind. After rebinding, verify all three:
-   `nvidia-smi` lists the card; `lspci -vv -s <BDF>` `LnkSta:` matches the preflight baseline (our
+   `timeout 5s nvidia-smi` lists the card; `lspci -vv -s <BDF>` `LnkSta:` matches the preflight baseline (our
    P40s returned from the Gen1 x4 state held under `nvidia_rs` to the stock 8GT/s x4 with no reboot);
    and `dmesg` shows no new NVRM/Xid lines since the baseline. If any check fails, stop: the card
    is now bound to the stock driver, which can expose it to clients, so do not run workloads on
@@ -239,14 +256,19 @@ while healthy — our P40s run 8GT/s x4 under stock despite an x16 `LnkCap`).
    uncharted: the only recovery from a stuck GPU state we verified on this hardware is a reboot,
    and the reboot decision belongs to the operator. Re-verify all three checks after any reboot
    before putting the card back in service. The `dmesg` ring is per-boot, so the preflight baseline
-   does not survive the reboot — but do **not** clear the log after reboot. Use a source with
-   complete boot coverage: `journalctl -k -b 0` (persistent journal, oldest record up — confirm
-   the oldest record is the boot banner, e.g. via `journalctl --list-boots`), or the repo's
-   `tools/kernel_log.py` **with `--after`** (or `--last`), which is the mode that prints `MISSING`
-   where records were lost — without it the tool cannot detect a wrap, so also confirm the first
-   record is the boot banner. Plain `dmesg` is not sufficient on its own — the ring buffer can wrap and
-   silently omit early stock-driver errors — so if only `dmesg` is available, treat the coverage
-   as unverified and do not pass the check on it. Review **all** `NVRM:` and `Xid` lines from the
+   does not survive the reboot — but do **not** clear the log after reboot. Inspect the first kernel
+   messages with `journalctl -k -b 0 --no-pager | head -n 20` and review the full
+   output of `journalctl -k -b 0 --no-pager`. Confirm the log starts with the
+   boot banner and covers the entire boot without gaps.
+
+   Alternatively, run `sudo python3 tools/kernel_log.py` without flags and inspect
+   the first records and the full output. Default mode prints retained records and
+   marks detected gaps with `kernel log records are missing here`. It cannot detect
+   a prefix lost before opening the ring. Independently confirm coverage from boot
+   start against a continuous capture such as a serial console log. Plain `dmesg`
+   alone can miss early errors. If boot-start coverage is uncertain or records
+   are missing, treat coverage as unverified, keep clients off and escalate.
+   Review **all** `NVRM:` and `Xid` lines from the
    current boot, not just
    `Xid` / `probe failed` / `RmInitAdapter` — `NVRM: failed to initialize procfs.` (recorded in
    `docs/FIELD-REPORT-gtx-1080-gp104.md`) matches none of those three. Any NVRM or Xid line beyond
