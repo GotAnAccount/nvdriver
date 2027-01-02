@@ -238,10 +238,15 @@ while healthy — our P40s run 8GT/s x4 under stock despite an x16 `LnkCap`).
    mode was not observed in our windows (every rebind passed all three checks), so treat it as
    uncharted: the only recovery from a stuck GPU state we verified on this hardware is a reboot,
    and the reboot decision belongs to the operator. Re-verify all three checks after any reboot
-   before putting the card back in service — with a fresh kernel-log baseline: the `dmesg` ring is
-   per-boot, so the preflight baseline does not survive the reboot. Match only failure patterns
-   (`Xid`, `probe failed`, `RmInitAdapter`); expected startup lines such as
-   `NVRM: loading NVIDIA UNIX x86_64 Kernel Module` indicate a healthy stock load, not an error.
+   before putting the card back in service. The `dmesg` ring is per-boot, so the preflight baseline
+   does not survive the reboot — but do **not** clear the log after reboot: inspect the current
+   boot from its beginning (`journalctl -k -b 0`, or `dmesg` without `-C`) so errors emitted while
+   the stock driver loaded are not lost, and use that full-boot review as the baseline for the
+   remaining checks. Review **all** `NVRM:` and `Xid` lines from the current boot, not just
+   `Xid` / `probe failed` / `RmInitAdapter` — `NVRM: failed to initialize procfs.` (recorded in
+   `docs/FIELD-REPORT-gtx-1080-gp104.md`) matches none of those three. Any NVRM or Xid line beyond
+   the known-healthy startup lines (e.g. `NVRM: loading NVIDIA UNIX x86_64 Kernel Module`) is a
+   failure: keep clients off the card and escalate to the operator.
 
 ---
 
